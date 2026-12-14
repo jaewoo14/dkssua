@@ -1,8 +1,8 @@
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 local SimpleUI = {}
 
--- 1. 메인 창 만들기
-function SimpleUI.CreateWindow(titleText)
+function SimpleUI.CreateWindow(titleText, toggleKey)
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
 
@@ -11,7 +11,6 @@ function SimpleUI.CreateWindow(titleText)
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = playerGui
 
-	-- 메인 프레임 (드래그 이동 가능)
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Size = UDim2.new(0, 360, 0, 260)
 	mainFrame.Position = UDim2.new(0.5, -180, 0.5, -130)
@@ -25,7 +24,6 @@ function SimpleUI.CreateWindow(titleText)
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = mainFrame
 
-	-- 상단 제목 바
 	local titleBar = Instance.new("TextLabel")
 	titleBar.Size = UDim2.new(1, 0, 0, 36)
 	titleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
@@ -36,7 +34,34 @@ function SimpleUI.CreateWindow(titleText)
 	titleBar.TextXAlignment = Enum.TextXAlignment.Left
 	titleBar.Parent = mainFrame
 
-	-- 버튼들이 들어갈 스크롤 영역
+	-- 오른쪽 위 X 닫기 버튼
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 36, 0, 36)
+	closeBtn.Position = UDim2.new(1, -36, 0, 0)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 16
+	closeBtn.BorderSizePixel = 0
+	closeBtn.Parent = titleBar
+
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 8)
+	closeCorner.Parent = closeBtn
+
+	closeBtn.MouseButton1Click:Connect(function()
+		screenGui:Destroy()
+	end)
+
+	-- 단축키로 창 숨기기 / 다시 열기 (기본값: RightShift)
+	local key = toggleKey or Enum.KeyCode.RightShift
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not gameProcessed and input.KeyCode == key and screenGui.Parent then
+			mainFrame.Visible = not mainFrame.Visible
+		end
+	end)
+
 	local container = Instance.new("ScrollingFrame")
 	container.Size = UDim2.new(1, -20, 1, -50)
 	container.Position = UDim2.new(0, 10, 0, 44)
@@ -52,7 +77,6 @@ function SimpleUI.CreateWindow(titleText)
 
 	local Window = {}
 
-	-- 2. 클릭 버튼 추가 기능
 	function Window:NewButton(buttonText, callback)
 		local btn = Instance.new("TextButton")
 		btn.Size = UDim2.new(1, -6, 0, 38)
@@ -72,7 +96,6 @@ function SimpleUI.CreateWindow(titleText)
 		end)
 	end
 
-	-- 3. 켜기/끄기(토글) 스위치 추가 기능
 	function Window:NewToggle(toggleText, callback)
 		local isOn = false
 		local btn = Instance.new("TextButton")
@@ -105,3 +128,4 @@ function SimpleUI.CreateWindow(titleText)
 end
 
 return SimpleUI
+

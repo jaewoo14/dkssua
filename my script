@@ -1,7 +1,8 @@
 local Services = {
 	Players = game:GetService("Players"),
 	Input = game:GetService("UserInputService"),
-	Tween = game:GetService("TweenService")
+	Tween = game:GetService("TweenService"),
+	Run = game:GetService("RunService")
 }
 
 local Client = Services.Players.LocalPlayer
@@ -14,7 +15,6 @@ local function Tween(obj, props, dur)
 	return anim
 end
 
--- 기존 UI 제거
 local guiParent = Client:WaitForChild("PlayerGui")
 if guiParent:FindFirstChild("ModernSideHub") then
 	guiParent.ModernSideHub:Destroy()
@@ -25,7 +25,6 @@ rootGui.Name = "ModernSideHub"
 rootGui.ResetOnSpawn = false
 rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
--- 메인 창 (WindUI 스타일 반투명 다크)
 local mainFrame = Instance.new("Frame", rootGui)
 mainFrame.Size = UDim2.new(0, 560, 0, 380)
 mainFrame.Position = UDim2.new(0.5, -280, 0.5, -190)
@@ -38,7 +37,6 @@ local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = Color3.fromRGB(55, 55, 65)
 mainStroke.Thickness = 1
 
--- 상단 헤더
 local header = Instance.new("Frame", mainFrame)
 header.Size = UDim2.new(1, 0, 0, 48)
 header.BackgroundTransparency = 1
@@ -63,7 +61,6 @@ subTitleLabel.Font = Enum.Font.Gotham
 subTitleLabel.TextSize = 11
 subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 
--- 창 드래그 이동
 local dragging, dragStart, startPos
 header.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -85,7 +82,6 @@ Services.Input.InputChanged:Connect(function(input)
 	end
 end)
 
--- 우측 상단 최소화 / 닫기 버튼
 local minimized = false
 local minBtn = Instance.new("TextButton", header)
 minBtn.Size = UDim2.new(0, 28, 0, 28)
@@ -112,7 +108,6 @@ closeBtn.MouseButton1Click:Connect(function()
 	rootGui:Destroy()
 end)
 
--- 왼쪽 사이드바 영역
 local sidebar = Instance.new("Frame", mainFrame)
 sidebar.Size = UDim2.new(0, 155, 1, -56)
 sidebar.Position = UDim2.new(0, 12, 0, 48)
@@ -121,7 +116,6 @@ sidebar.BackgroundTransparency = 1
 local sideLayout = Instance.new("UIListLayout", sidebar)
 sideLayout.Padding = UDim.new(0, 6)
 
--- 오른쪽 콘텐츠 페이지 컨테이너
 local contentArea = Instance.new("Frame", mainFrame)
 contentArea.Size = UDim2.new(1, -185, 1, -60)
 contentArea.Position = UDim2.new(0, 175, 0, 48)
@@ -189,7 +183,6 @@ local function CreateTab(tabName, iconText)
 	return page
 end
 
--- 카드 UI 생성 도우미 함수들
 local function AddInfoCard(parent, titleStr, descStr)
 	local card = Instance.new("Frame", parent)
 	card.Size = UDim2.new(1, 0, 0, 62)
@@ -295,9 +288,9 @@ local function AddSliderCard(parent, titleStr, minVal, maxVal, defaultVal, callb
 	local track = Instance.new("TextButton", card)
 	track.Size = UDim2.new(0, 115, 0, 4)
 	track.Position = UDim2.new(1, -130, 0.5, -2)
-track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
-track.Text = ""
-track.AutoButtonColor = false
+	track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+	track.Text = ""
+	track.AutoButtonColor = false
 Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 local initPct = (defaultVal - minVal) / (maxVal - minVal)
 local fill = Instance.new("Frame", track)
@@ -374,19 +367,16 @@ BackgroundColor3 = state and Color3.fromRGB(25, 25, 30) or Color3.fromRGB(255, 2
 if callback then callback(state) end
 end)
 end
--- ==========================================
--- 탭 구성 및 요청하신 기능만 배치
--- ==========================================
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
--- 1. About 탭: 정보 및 단축키 설정
 local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
 local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
--- 2. Player 탭: 이동 속도 슬라이더 & 무한 점프 토글
 local targetSpeed = 16
+local speedModified = false
 local infJumpEnabled = false
 AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
 targetSpeed = val
+speedModified = true
 if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
 Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = val
 end
@@ -394,10 +384,19 @@ end)
 AddToggleCard(playerPage, "Infinite Jump", function(state)
 infJumpEnabled = state
 end)
--- 기능 동작 이벤트 연결
-Client.CharacterAdded:Connect(function(char)
-local hum = char:WaitForChild("Humanoid")
+-- 매 프레임마다 속도 고정 (게임 기본 속도 덮어쓰기 방지)
+local speedLoop
+speedLoop = Services.Run.Heartbeat:Connect(function()
+if not rootGui or not rootGui.Parent then
+speedLoop:Disconnect()
+return
+end
+if speedModified and Client.Character then
+local hum = Client.Character:FindFirstChildOfClass("Humanoid")
+if hum and hum.WalkSpeed ~= targetSpeed then
 hum.WalkSpeed = targetSpeed
+end
+end
 end)
 Services.Input.JumpRequest:Connect(function()
 if infJumpEnabled and Client.Character then
@@ -422,7 +421,6 @@ if not gp and input.KeyCode == toggleKey and rootGui.Parent then
 mainFrame.Visible = not mainFrame.Visible
 end
 end)
--- 기본으로 About 탭 활성화
 pages["About"].Visible = true
 tabButtons["About"].btn.BackgroundTransparency = 0.2
 tabButtons["About"].lbl.TextColor3 = Color3.fromRGB(255, 255, 255)

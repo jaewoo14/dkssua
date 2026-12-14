@@ -1,442 +1,429 @@
-local CoreServices = {
+local Services = {
 	Players = game:GetService("Players"),
 	Input = game:GetService("UserInputService"),
 	Tween = game:GetService("TweenService")
 }
 
-local Client = CoreServices.Players.LocalPlayer
-local AetherHub = {}
+local Client = Services.Players.LocalPlayer
+local toggleKey = Enum.KeyCode.RightShift
+local isBindingKey = false
 
-local function Animate(instance, properties, duration)
-	local info = TweenInfo.new(duration or 0.25, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
-	local anim = CoreServices.Tween:Create(instance, info, properties)
+local function Tween(obj, props, dur)
+	local anim = Services.Tween:Create(obj, TweenInfo.new(dur or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props)
 	anim:Play()
 	return anim
 end
 
-local function Notify(screen, title, desc)
-	local toast = Instance.new("Frame")
-	toast.Size = UDim2.new(0, 240, 0, 56)
-	toast.Position = UDim2.new(1, 20, 1, -76)
-	toast.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
-	toast.BackgroundTransparency = 0.1
-	toast.BorderSizePixel = 0
-	toast.Parent = screen
-
-	Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 10)
-	local stroke = Instance.new("UIStroke", toast)
-	stroke.Color = Color3.fromRGB(56, 189, 248)
-	stroke.Thickness = 1.2
-
-	local tTitle = Instance.new("TextLabel")
-	tTitle.Size = UDim2.new(1, -20, 0, 20)
-	tTitle.Position = UDim2.new(0, 12, 0, 8)
-	tTitle.BackgroundTransparency = 1
-	tTitle.Text = title
-	tTitle.TextColor3 = Color3.fromRGB(56, 189, 248)
-	tTitle.Font = Enum.Font.GothamBold
-	tTitle.TextSize = 13
-	tTitle.TextXAlignment = Enum.TextXAlignment.Left
-	tTitle.Parent = toast
-
-	local tDesc = Instance.new("TextLabel")
-	tDesc.Size = UDim2.new(1, -20, 0, 20)
-	tDesc.Position = UDim2.new(0, 12, 0, 28)
-	tDesc.BackgroundTransparency = 1
-	tDesc.Text = desc
-	tDesc.TextColor3 = Color3.fromRGB(210, 215, 230)
-	tDesc.Font = Enum.Font.Gotham
-	tDesc.TextSize = 12
-	tDesc.TextXAlignment = Enum.TextXAlignment.Left
-	tDesc.Parent = toast
-
-	Animate(toast, {Position = UDim2.new(1, -260, 1, -76)}, 0.4)
-	task.delay(2.8, function()
-		if toast and toast.Parent then
-			Animate(toast, {Position = UDim2.new(1, 20, 1, -76)}, 0.4)
-			task.wait(0.45)
-			toast:Destroy()
-		end
-	end)
+-- 기존 UI 제거
+local guiParent = Client:WaitForChild("PlayerGui")
+if guiParent:FindFirstChild("ModernSideHub") then
+	guiParent.ModernSideHub:Destroy()
 end
 
-function AetherHub.Init(hubTitle, subtitleText)
-	local guiParent = Client:WaitForChild("PlayerGui")
-	if guiParent:FindFirstChild("AetherHubInterface") then
-		guiParent.AetherHubInterface:Destroy()
-	end
+local rootGui = Instance.new("ScreenGui", guiParent)
+rootGui.Name = "ModernSideHub"
+rootGui.ResetOnSpawn = false
+rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	local rootGui = Instance.new("ScreenGui")
-	rootGui.Name = "AetherHubInterface"
-	rootGui.ResetOnSpawn = false
-	rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	rootGui.Parent = guiParent
+-- 메인 창 (WindUI 스타일 반투명 다크)
+local mainFrame = Instance.new("Frame", rootGui)
+mainFrame.Size = UDim2.new(0, 560, 0, 380)
+mainFrame.Position = UDim2.new(0.5, -280, 0.5, -190)
+mainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+mainFrame.BackgroundTransparency = 0.12
+mainFrame.ClipsDescendants = true
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
 
-	local shell = Instance.new("Frame")
-	shell.Size = UDim2.new(0, 420, 0, 320)
-	shell.Position = UDim2.new(0.5, -210, 0.5, -160)
-	shell.BackgroundColor3 = Color3.fromRGB(13, 15, 22)
-	shell.BackgroundTransparency = 0.08
-	shell.ClipsDescendants = true
-	shell.Parent = rootGui
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = Color3.fromRGB(55, 55, 65)
+mainStroke.Thickness = 1
 
-	Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
+-- 상단 헤더
+local header = Instance.new("Frame", mainFrame)
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundTransparency = 1
 
-	local shellStroke = Instance.new("UIStroke", shell)
-	shellStroke.Thickness = 1.5
-	shellStroke.Color = Color3.fromRGB(255, 255, 255)
-	local strokeGrad = Instance.new("UIGradient", shellStroke)
-	strokeGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(168, 85, 247)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(56, 189, 248))
-	})
+local titleLabel = Instance.new("TextLabel", header)
+titleLabel.Size = UDim2.new(1, -100, 0, 20)
+titleLabel.Position = UDim2.new(0, 18, 0, 8)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "AetherHub | Custom Menu"
+titleLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 14
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-	local header = Instance.new("Frame")
-	header.Size = UDim2.new(1, 0, 0, 52)
-	header.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
-	header.BackgroundTransparency = 0.3
-	header.BorderSizePixel = 0
-	header.Parent = shell
+local subTitleLabel = Instance.new("TextLabel", header)
+subTitleLabel.Size = UDim2.new(1, -100, 0, 14)
+subTitleLabel.Position = UDim2.new(0, 18, 0, 27)
+subTitleLabel.BackgroundTransparency = 1
+subTitleLabel.Text = "Clean Glass Interface"
+subTitleLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
+subTitleLabel.Font = Enum.Font.Gotham
+subTitleLabel.TextSize = 11
+subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-	local accentBar = Instance.new("Frame")
-	accentBar.Size = UDim2.new(1, 0, 0, 2)
-	accentBar.Position = UDim2.new(0, 0, 1, -2)
-	accentBar.BorderSizePixel = 0
-	accentBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	accentBar.Parent = header
-	local barGrad = Instance.new("UIGradient", accentBar)
-	barGrad.Color = strokeGrad.Color
-
-	local mainLabel = Instance.new("TextLabel")
-	mainLabel.Size = UDim2.new(1, -100, 0, 22)
-	mainLabel.Position = UDim2.new(0, 18, 0, 8)
-	mainLabel.BackgroundTransparency = 1
-	mainLabel.Text = hubTitle or "AETHER HUB"
-	mainLabel.TextColor3 = Color3.fromRGB(248, 250, 252)
-	mainLabel.Font = Enum.Font.GothamBlack
-	mainLabel.TextSize = 16
-	mainLabel.TextXAlignment = Enum.TextXAlignment.Left
-	mainLabel.Parent = header
-
-	local subLabel = Instance.new("TextLabel")
-	subLabel.Size = UDim2.new(1, -100, 0, 16)
-	subLabel.Position = UDim2.new(0, 18, 0, 29)
-	subLabel.BackgroundTransparency = 1
-	subLabel.Text = subtitleText or "RightShift 키로 메뉴 숨기기 / 열기"
-	subLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
-	subLabel.Font = Enum.Font.GothamMedium
-	subLabel.TextSize = 11
-	subLabel.TextXAlignment = Enum.TextXAlignment.Left
-	subLabel.Parent = header
-
-	local isDragging, dragStart, startPos
-	header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			isDragging = true
-			dragStart = input.Position
-			startPos = shell.Position
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					isDragging = false
-				end
-			end)
-		end
-	end)
-
-	CoreServices.Input.InputChanged:Connect(function(input)
-		if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			Animate(shell, {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)}, 0.06)
-		end
-	end)
-
-	local isCollapsed = false
-	local collapseBtn = Instance.new("TextButton")
-	collapseBtn.Size = UDim2.new(0, 28, 0, 28)
-	collapseBtn.Position = UDim2.new(1, -70, 0.5, -14)
-	collapseBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
-	collapseBtn.Text = "—"
-	collapseBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
-	collapseBtn.Font = Enum.Font.GothamBold
-	collapseBtn.TextSize = 12
-	collapseBtn.AutoButtonColor = false
-	collapseBtn.Parent = header
-	Instance.new("UICorner", collapseBtn).CornerRadius = UDim.new(0, 8)
-
-	collapseBtn.MouseButton1Click:Connect(function()
-		isCollapsed = not isCollapsed
-		Animate(shell, {Size = isCollapsed and UDim2.new(0, 420, 0, 52) or UDim2.new(0, 420, 0, 320)}, 0.3)
-	end)
-
-	local exitBtn = Instance.new("TextButton")
-	exitBtn.Size = UDim2.new(0, 28, 0, 28)
-	exitBtn.Position = UDim2.new(1, -36, 0.5, -14)
-	exitBtn.BackgroundColor3 = Color3.fromRGB(45, 25, 35)
-	exitBtn.Text = "✕"
-	exitBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
-	exitBtn.Font = Enum.Font.GothamBold
-	exitBtn.TextSize = 13
-	exitBtn.AutoButtonColor = false
-	exitBtn.Parent = header
-	Instance.new("UICorner", exitBtn).CornerRadius = UDim.new(0, 8)
-
-	exitBtn.MouseButton1Click:Connect(function()
-		Animate(shell, {Size = UDim2.new(0, 420, 0, 0), BackgroundTransparency = 1}, 0.25)
-		task.wait(0.25)
-		rootGui:Destroy()
-	end)
-
-	CoreServices.Input.InputBegan:Connect(function(input, gameProcessed)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift and rootGui.Parent then
-			shell.Visible = not shell.Visible
-		end
-	end)
-
-	local body = Instance.new("ScrollingFrame")
-	body.Size = UDim2.new(1, -28, 1, -66)
-	body.Position = UDim2.new(0, 14, 0, 58)
-	body.BackgroundTransparency = 1
-	body.ScrollBarThickness = 2
-	body.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
-	body.CanvasSize = UDim2.new(0, 0, 0, 0)
-	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	body.BorderSizePixel = 0
-	body.Parent = shell
-
-	local listLayout = Instance.new("UIListLayout", body)
-	listLayout.Padding = UDim.new(0, 10)
-
-	local HubControls = {}
-
-	function HubControls:AddSwitch(labelStr, descStr, onToggle)
-		local active = false
-		local card = Instance.new("TextButton")
-		card.Size = UDim2.new(1, -4, 0, 52)
-		card.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
-		card.Text = ""
-		card.AutoButtonColor = false
-		card.Parent = body
-		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
-
-		local cardStroke = Instance.new("UIStroke", card)
-		cardStroke.Color = Color3.fromRGB(38, 43, 62)
-		cardStroke.Thickness = 1
-
-		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, -80, 0, 20)
-		title.Position = UDim2.new(0, 14, 0, 8)
-		title.BackgroundTransparency = 1
-		title.Text = labelStr
-		title.TextColor3 = Color3.fromRGB(241, 245, 249)
-		title.Font = Enum.Font.GothamBold
-		title.TextSize = 14
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.Parent = card
-
-		local desc = Instance.new("TextLabel")
-		desc.Size = UDim2.new(1, -80, 0, 16)
-		desc.Position = UDim2.new(0, 14, 0, 28)
-		desc.BackgroundTransparency = 1
-		desc.Text = descStr
-		desc.TextColor3 = Color3.fromRGB(148, 163, 184)
-		desc.Font = Enum.Font.Gotham
-		desc.TextSize = 11
-		desc.TextXAlignment = Enum.TextXAlignment.Left
-		desc.Parent = card
-
-		local track = Instance.new("Frame")
-		track.Size = UDim2.new(0, 46, 0, 24)
-		track.Position = UDim2.new(1, -60, 0.5, -12)
-		track.BackgroundColor3 = Color3.fromRGB(38, 43, 62)
-		track.Parent = card
-		Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-		local thumb = Instance.new("Frame")
-		thumb.Size = UDim2.new(0, 18, 0, 18)
-		thumb.Position = UDim2.new(0, 3, 0.5, -9)
-		thumb.BackgroundColor3 = Color3.fromRGB(148, 163, 184)
-		thumb.Parent = track
-		Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
-
-		card.MouseButton1Click:Connect(function()
-			active = not active
-			Animate(track, {BackgroundColor3 = active and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(38, 43, 62)}, 0.25)
-			Animate(thumb, {
-				Position = active and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
-				BackgroundColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(148, 163, 184)
-			}, 0.25)
-			Animate(cardStroke, {Color = active and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(38, 43, 62)}, 0.25)
-			if onToggle then
-				onToggle(active)
+-- 창 드래그 이동
+local dragging, dragStart, startPos
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = mainFrame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
 			end
 		end)
 	end
+end)
 
-	function HubControls:AddSlider(labelStr, minVal, maxVal, defaultVal, onSlide)
-		local currentVal = defaultVal
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, -4, 0, 62)
-		card.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
-		card.Parent = body
-		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+Services.Input.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		Tween(mainFrame, {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)}, 0.05)
+	end
+end)
 
-		local cardStroke = Instance.new("UIStroke", card)
-cardStroke.Color = Color3.fromRGB(38, 43, 62)
-cardStroke.Thickness = 1
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -80, 0, 20)
-title.Position = UDim2.new(0, 14, 0, 8)
-title.BackgroundTransparency = 1
-title.Text = labelStr
-title.TextColor3 = Color3.fromRGB(241, 245, 249)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = card
-local valBadge = Instance.new("TextLabel")
-valBadge.Size = UDim2.new(0, 50, 0, 20)
-valBadge.Position = UDim2.new(1, -64, 0, 8)
-valBadge.BackgroundColor3 = Color3.fromRGB(30, 35, 50)
-valBadge.Text = tostring(defaultVal)
-valBadge.TextColor3 = Color3.fromRGB(56, 189, 248)
-valBadge.Font = Enum.Font.GothamBold
-valBadge.TextSize = 12
-valBadge.Parent = card
-Instance.new("UICorner", valBadge).CornerRadius = UDim.new(0, 6)
-local sliderBg = Instance.new("TextButton")
-sliderBg.Size = UDim2.new(1, -28, 0, 8)
-sliderBg.Position = UDim2.new(0, 14, 0, 40)
-sliderBg.BackgroundColor3 = Color3.fromRGB(35, 40, 56)
-sliderBg.Text = ""
-sliderBg.AutoButtonColor = false
-sliderBg.Parent = card
-Instance.new("UICorner", sliderBg).CornerRadius = UDim.new(1, 0)
-local fill = Instance.new("Frame")
-local initPercent = (defaultVal - minVal) / (maxVal - minVal)
-fill.Size = UDim2.new(initPercent, 0, 1, 0)
-fill.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
+-- 우측 상단 최소화 / 닫기 버튼
+local minimized = false
+local minBtn = Instance.new("TextButton", header)
+minBtn.Size = UDim2.new(0, 28, 0, 28)
+minBtn.Position = UDim2.new(1, -68, 0.5, -14)
+minBtn.BackgroundTransparency = 1
+minBtn.Text = "—"
+minBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 13
+minBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	Tween(mainFrame, {Size = minimized and UDim2.new(0, 560, 0, 48) or UDim2.new(0, 560, 0, 380)}, 0.25)
+end)
+
+local closeBtn = Instance.new("TextButton", header)
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.MouseButton1Click:Connect(function()
+	rootGui:Destroy()
+end)
+
+-- 왼쪽 사이드바 영역
+local sidebar = Instance.new("Frame", mainFrame)
+sidebar.Size = UDim2.new(0, 155, 1, -56)
+sidebar.Position = UDim2.new(0, 12, 0, 48)
+sidebar.BackgroundTransparency = 1
+
+local sideLayout = Instance.new("UIListLayout", sidebar)
+sideLayout.Padding = UDim.new(0, 6)
+
+-- 오른쪽 콘텐츠 페이지 컨테이너
+local contentArea = Instance.new("Frame", mainFrame)
+contentArea.Size = UDim2.new(1, -185, 1, -60)
+contentArea.Position = UDim2.new(0, 175, 0, 48)
+contentArea.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+contentArea.BackgroundTransparency = 0.35
+Instance.new("UICorner", contentArea).CornerRadius = UDim.new(0, 10)
+
+local pages = {}
+local tabButtons = {}
+
+local function CreateTab(tabName, iconText)
+	local btn = Instance.new("TextButton", sidebar)
+	btn.Size = UDim2.new(1, 0, 0, 36)
+	btn.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local icon = Instance.new("TextLabel", btn)
+	icon.Size = UDim2.new(0, 24, 1, 0)
+	icon.Position = UDim2.new(0, 10, 0, 0)
+	icon.BackgroundTransparency = 1
+	icon.Text = iconText
+	icon.TextColor3 = Color3.fromRGB(180, 180, 190)
+	icon.Font = Enum.Font.GothamBold
+	icon.TextSize = 14
+
+	local lbl = Instance.new("TextLabel", btn)
+	lbl.Size = UDim2.new(1, -40, 1, 0)
+	lbl.Position = UDim2.new(0, 38, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = tabName
+	lbl.TextColor3 = Color3.fromRGB(180, 180, 190)
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 13
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	local page = Instance.new("ScrollingFrame", contentArea)
+	page.Size = UDim2.new(1, -20, 1, -20)
+	page.Position = UDim2.new(0, 10, 0, 10)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = 2
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.BorderSizePixel = 0
+	page.Visible = false
+
+	local pLayout = Instance.new("UIListLayout", page)
+	pLayout.Padding = UDim.new(0, 8)
+
+	tabButtons[tabName] = {btn = btn, lbl = lbl, icon = icon}
+	pages[tabName] = page
+
+	btn.MouseButton1Click:Connect(function()
+		for name, p in pairs(pages) do
+			p.Visible = (name == tabName)
+			local t = tabButtons[name]
+			Tween(t.btn, {BackgroundTransparency = (name == tabName) and 0.2 or 1}, 0.15)
+			t.lbl.TextColor3 = (name == tabName) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
+			t.icon.TextColor3 = (name == tabName) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
+		end
+	end)
+
+	return page
+end
+
+-- 카드 UI 생성 도우미 함수들
+local function AddInfoCard(parent, titleStr, descStr)
+	local card = Instance.new("Frame", parent)
+	card.Size = UDim2.new(1, 0, 0, 62)
+	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+	card.BackgroundTransparency = 0.25
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+
+	local t = Instance.new("TextLabel", card)
+	t.Size = UDim2.new(1, -24, 0, 20)
+	t.Position = UDim2.new(0, 14, 0, 10)
+	t.BackgroundTransparency = 1
+	t.Text = titleStr
+	t.TextColor3 = Color3.fromRGB(245, 245, 250)
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 14
+	t.TextXAlignment = Enum.TextXAlignment.Left
+
+	local d = Instance.new("TextLabel", card)
+	d.Size = UDim2.new(1, -24, 0, 18)
+	d.Position = UDim2.new(0, 14, 0, 32)
+	d.BackgroundTransparency = 1
+	d.Text = descStr
+	d.TextColor3 = Color3.fromRGB(170, 170, 180)
+	d.Font = Enum.Font.Gotham
+	d.TextSize = 12
+	d.TextXAlignment = Enum.TextXAlignment.Left
+	return d
+end
+
+local function AddKeybindCard(parent, titleStr, descStr)
+	local card = Instance.new("Frame", parent)
+	card.Size = UDim2.new(1, 0, 0, 62)
+	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+	card.BackgroundTransparency = 0.25
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+
+	local t = Instance.new("TextLabel", card)
+	t.Size = UDim2.new(1, -120, 0, 20)
+	t.Position = UDim2.new(0, 14, 0, 10)
+	t.BackgroundTransparency = 1
+	t.Text = titleStr
+	t.TextColor3 = Color3.fromRGB(245, 245, 250)
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 14
+	t.TextXAlignment = Enum.TextXAlignment.Left
+
+	local d = Instance.new("TextLabel", card)
+	d.Size = UDim2.new(1, -120, 0, 18)
+	d.Position = UDim2.new(0, 14, 0, 32)
+	d.BackgroundTransparency = 1
+	d.Text = descStr
+	d.TextColor3 = Color3.fromRGB(170, 170, 180)
+	d.Font = Enum.Font.Gotham
+	d.TextSize = 12
+	d.TextXAlignment = Enum.TextXAlignment.Left
+
+	local keyBtn = Instance.new("TextButton", card)
+	keyBtn.Size = UDim2.new(0, 95, 0, 30)
+	keyBtn.Position = UDim2.new(1, -108, 0.5, -15)
+	keyBtn.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+	keyBtn.Text = toggleKey.Name
+	keyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	keyBtn.Font = Enum.Font.GothamBold
+	keyBtn.TextSize = 12
+	Instance.new("UICorner", keyBtn).CornerRadius = UDim.new(0, 6)
+
+	keyBtn.MouseButton1Click:Connect(function()
+		isBindingKey = true
+		keyBtn.Text = "키 입력 대기..."
+		keyBtn.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
+	end)
+
+	return keyBtn
+end
+
+local function AddSliderCard(parent, titleStr, minVal, maxVal, defaultVal, callback)
+	local card = Instance.new("Frame", parent)
+	card.Size = UDim2.new(1, 0, 0, 48)
+	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+	card.BackgroundTransparency = 0.25
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+
+	local t = Instance.new("TextLabel", card)
+	t.Size = UDim2.new(0, 120, 1, 0)
+	t.Position = UDim2.new(0, 14, 0, 0)
+	t.BackgroundTransparency = 1
+	t.Text = titleStr
+	t.TextColor3 = Color3.fromRGB(240, 240, 245)
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 13
+	t.TextXAlignment = Enum.TextXAlignment.Left
+
+	local valLabel = Instance.new("TextLabel", card)
+	valLabel.Size = UDim2.new(0, 36, 1, 0)
+	valLabel.Position = UDim2.new(1, -175, 0, 0)
+	valLabel.BackgroundTransparency = 1
+	valLabel.Text = tostring(defaultVal)
+	valLabel.TextColor3 = Color3.fromRGB(180, 180, 190)
+	valLabel.Font = Enum.Font.GothamMedium
+	valLabel.TextSize = 13
+	valLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+	local track = Instance.new("TextButton", card)
+	track.Size = UDim2.new(0, 115, 0, 4)
+	track.Position = UDim2.new(1, -130, 0.5, -2)
+track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+track.Text = ""
+track.AutoButtonColor = false
+Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+local initPct = (defaultVal - minVal) / (maxVal - minVal)
+local fill = Instance.new("Frame", track)
+fill.Size = UDim2.new(initPct, 0, 1, 0)
+fill.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
 fill.BorderSizePixel = 0
-fill.Parent = sliderBg
 Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-local fillGrad = Instance.new("UIGradient", fill)
-fillGrad.Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
-ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 85, 247))
-})
+local knob = Instance.new("Frame", track)
+knob.Size = UDim2.new(0, 14, 0, 14)
+knob.Position = UDim2.new(initPct, -7, 0.5, -7)
+knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 local sliding = false
-local function updateSlider(input)
-local relX = math.clamp((input.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X, 0, 1)
-currentVal = math.floor(minVal + (maxVal - minVal) * relX)
-valBadge.Text = tostring(currentVal)
-Animate(fill, {Size = UDim2.new(relX, 0, 1, 0)}, 0.08)
-if onSlide then
-onSlide(currentVal)
+local function update(input)
+local pct = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+local val = math.floor(minVal + (maxVal - minVal) * pct)
+valLabel.Text = tostring(val)
+fill.Size = UDim2.new(pct, 0, 1, 0)
+knob.Position = UDim2.new(pct, -7, 0.5, -7)
+if callback then callback(val) end
 end
-end
-sliderBg.InputBegan:Connect(function(input)
+track.InputBegan:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 sliding = true
-updateSlider(input)
+update(input)
 end
 end)
-CoreServices.Input.InputEnded:Connect(function(input)
+Services.Input.InputEnded:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 sliding = false
 end
 end)
-CoreServices.Input.InputChanged:Connect(function(input)
+Services.Input.InputChanged:Connect(function(input)
 if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-updateSlider(input)
+update(input)
 end
 end)
 end
-function HubControls:AddAction(labelStr, descStr, onClick)
-local card = Instance.new("TextButton")
-card.Size = UDim2.new(1, -4, 0, 52)
-card.BackgroundColor3 = Color3.fromRGB(22, 25, 36)
+local function AddToggleCard(parent, titleStr, callback)
+local state = false
+local card = Instance.new("TextButton", parent)
+card.Size = UDim2.new(1, 0, 0, 48)
+card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+card.BackgroundTransparency = 0.25
 card.Text = ""
 card.AutoButtonColor = false
-card.Parent = body
-Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
-local cardStroke = Instance.new("UIStroke", card)
-cardStroke.Color = Color3.fromRGB(38, 43, 62)
-cardStroke.Thickness = 1
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -50, 0, 20)
-title.Position = UDim2.new(0, 14, 0, 8)
-title.BackgroundTransparency = 1
-title.Text = labelStr
-title.TextColor3 = Color3.fromRGB(241, 245, 249)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = card
-local desc = Instance.new("TextLabel")
-desc.Size = UDim2.new(1, -50, 0, 16)
-desc.Position = UDim2.new(0, 14, 0, 28)
-desc.BackgroundTransparency = 1
-desc.Text = descStr
-desc.TextColor3 = Color3.fromRGB(148, 163, 184)
-desc.Font = Enum.Font.Gotham
-desc.TextSize = 11
-desc.TextXAlignment = Enum.TextXAlignment.Left
-desc.Parent = card
-local arrow = Instance.new("TextLabel")
-arrow.Size = UDim2.new(0, 24, 0, 24)
-arrow.Position = UDim2.new(1, -36, 0.5, -12)
-arrow.BackgroundTransparency = 1
-arrow.Text = "›"
-arrow.TextColor3 = Color3.fromRGB(168, 85, 247)
-arrow.Font = Enum.Font.GothamBold
-arrow.TextSize = 22
-arrow.Parent = card
-card.MouseEnter:Connect(function()
-Animate(card, {BackgroundColor3 = Color3.fromRGB(28, 32, 46)}, 0.2)
-Animate(cardStroke, {Color = Color3.fromRGB(168, 85, 247)}, 0.2)
-end)
-card.MouseLeave:Connect(function()
-Animate(card, {BackgroundColor3 = Color3.fromRGB(22, 25, 36)}, 0.2)
-Animate(cardStroke, {Color = Color3.fromRGB(38, 43, 62)}, 0.2)
-end)
+Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+local t = Instance.new("TextLabel", card)
+t.Size = UDim2.new(1, -80, 1, 0)
+t.Position = UDim2.new(0, 14, 0, 0)
+t.BackgroundTransparency = 1
+t.Text = titleStr
+t.TextColor3 = Color3.fromRGB(240, 240, 245)
+t.Font = Enum.Font.GothamBold
+t.TextSize = 13
+t.TextXAlignment = Enum.TextXAlignment.Left
+local pill = Instance.new("Frame", card)
+pill.Size = UDim2.new(0, 42, 0, 22)
+pill.Position = UDim2.new(1, -56, 0.5, -11)
+pill.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+local dot = Instance.new("Frame", pill)
+dot.Size = UDim2.new(0, 16, 0, 16)
+dot.Position = UDim2.new(0, 3, 0.5, -8)
+dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 card.MouseButton1Click:Connect(function()
-if onClick then
-onClick()
-end
+state = not state
+Tween(pill, {BackgroundColor3 = state and Color3.fromRGB(230, 230, 240) or Color3.fromRGB(65, 65, 75)}, 0.18)
+Tween(dot, {
+Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
+BackgroundColor3 = state and Color3.fromRGB(25, 25, 30) or Color3.fromRGB(255, 255, 255)
+}, 0.18)
+if callback then callback(state) end
 end)
 end
-Notify(rootGui, "AetherHub 로드 완료", "오른쪽 Shift 키로 메뉴를 여닫을 수 있습니다.")
-return HubControls, rootGui
-end
-local Hub, MainScreen = AetherHub.Init("AETHER PREMIUM", "오른쪽 Shift 키로 메뉴 토글")
-local infJumpActive = false
+-- ==========================================
+-- 탭 구성 및 요청하신 기능만 배치
+-- ==========================================
+local aboutPage = CreateTab("About", "ⓘ")
+local playerPage = CreateTab("Player", "👤")
+-- 1. About 탭: 정보 및 단축키 설정
+local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
+local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
+-- 2. Player 탭: 이동 속도 슬라이더 & 무한 점프 토글
 local targetSpeed = 16
-Hub:AddSwitch("무한 점프 (Infinite Jump)", "공중에서도 제한 없이 점프할 수 있습니다.", function(state)
-infJumpActive = state
-Notify(MainScreen, "무한 점프", state and "기능이 활성화되었습니다." or "기능이 비활성화되었습니다.")
+local infJumpEnabled = false
+AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
+targetSpeed = val
+if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
+Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = val
+end
 end)
-CoreServices.Input.JumpRequest:Connect(function()
-if infJumpActive and Client.Character then
+AddToggleCard(playerPage, "Infinite Jump", function(state)
+infJumpEnabled = state
+end)
+-- 기능 동작 이벤트 연결
+Client.CharacterAdded:Connect(function(char)
+local hum = char:WaitForChild("Humanoid")
+hum.WalkSpeed = targetSpeed
+end)
+Services.Input.JumpRequest:Connect(function()
+if infJumpEnabled and Client.Character then
 local hum = Client.Character:FindFirstChildOfClass("Humanoid")
 if hum then
 hum:ChangeState(Enum.HumanoidStateType.Jumping)
 end
 end
 end)
-Hub:AddSlider("이동 속도 (WalkSpeed)", 16, 200, 16, function(val)
-targetSpeed = val
-if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
-Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = val
+Services.Input.InputBegan:Connect(function(input, gp)
+if isBindingKey then
+if input.UserInputType == Enum.UserInputType.Keyboard then
+toggleKey = input.KeyCode
+isBindingKey = false
+bindButton.Text = toggleKey.Name
+bindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+keyInfoDesc.Text = "Press " .. toggleKey.Name .. " key to show/hide the GUI"
+end
+return
+end
+if not gp and input.KeyCode == toggleKey and rootGui.Parent then
+mainFrame.Visible = not mainFrame.Visible
 end
 end)
-Client.CharacterAdded:Connect(function(char)
-local hum = char:WaitForChild("Humanoid")
-hum.WalkSpeed = targetSpeed
-end)
-Hub:AddAction("이동 속도 초기화", "캐릭터의 이동 속도를 기본값(16)으로 되돌립니다.", function()
-targetSpeed = 16
-if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
-Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = 16
-end
-Notify(MainScreen, "속도 초기화", "이동 속도가 16으로 복구되었습니다.")
-end)
+-- 기본으로 About 탭 활성화
+pages["About"].Visible = true
+tabButtons["About"].btn.BackgroundTransparency = 0.2
+tabButtons["About"].lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+tabButtons["About"].icon.TextColor3 = Color3.fromRGB(255, 255, 255)

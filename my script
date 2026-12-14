@@ -1,0 +1,107 @@
+local Players = game:GetService("Players")
+local SimpleUI = {}
+
+-- 1. 메인 창 만들기
+function SimpleUI.CreateWindow(titleText)
+	local player = Players.LocalPlayer
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SimpleUIGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
+
+	-- 메인 프레임 (드래그 이동 가능)
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Size = UDim2.new(0, 360, 0, 260)
+	mainFrame.Position = UDim2.new(0.5, -180, 0.5, -130)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+	mainFrame.BorderSizePixel = 0
+	mainFrame.Active = true
+	mainFrame.Draggable = true
+	mainFrame.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = mainFrame
+
+	-- 상단 제목 바
+	local titleBar = Instance.new("TextLabel")
+	titleBar.Size = UDim2.new(1, 0, 0, 36)
+	titleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	titleBar.Text = "  " .. (titleText or "메뉴")
+	titleBar.TextColor3 = Color3.fromRGB(255, 255, 255)
+	titleBar.Font = Enum.Font.GothamBold
+	titleBar.TextSize = 15
+	titleBar.TextXAlignment = Enum.TextXAlignment.Left
+	titleBar.Parent = mainFrame
+
+	-- 버튼들이 들어갈 스크롤 영역
+	local container = Instance.new("ScrollingFrame")
+	container.Size = UDim2.new(1, -20, 1, -50)
+	container.Position = UDim2.new(0, 10, 0, 44)
+	container.BackgroundTransparency = 1
+	container.ScrollBarThickness = 4
+	container.CanvasSize = UDim2.new(0, 0, 0, 0)
+	container.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	container.Parent = mainFrame
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 8)
+	listLayout.Parent = container
+
+	local Window = {}
+
+	-- 2. 클릭 버튼 추가 기능
+	function Window:NewButton(buttonText, callback)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -6, 0, 38)
+		btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
+		btn.Text = buttonText
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamSemibold
+		btn.TextSize = 14
+		btn.Parent = container
+
+		local btnCorner = Instance.new("UICorner")
+		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.Parent = btn
+
+		btn.MouseButton1Click:Connect(function()
+			if callback then callback() end
+		end)
+	end
+
+	-- 3. 켜기/끄기(토글) 스위치 추가 기능
+	function Window:NewToggle(toggleText, callback)
+		local isOn = false
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -6, 0, 38)
+		btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
+		btn.Text = toggleText .. " : OFF"
+		btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+		btn.Font = Enum.Font.GothamSemibold
+		btn.TextSize = 14
+		btn.Parent = container
+
+		local btnCorner = Instance.new("UICorner")
+		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.Parent = btn
+
+		btn.MouseButton1Click:Connect(function()
+			isOn = not isOn
+			if isOn then
+				btn.Text = toggleText .. " : ON"
+				btn.BackgroundColor3 = Color3.fromRGB(45, 160, 95)
+			else
+				btn.Text = toggleText .. " : OFF"
+				btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
+			end
+			if callback then callback(isOn) end
+		end)
+	end
+
+	return Window
+end
+
+return SimpleUI

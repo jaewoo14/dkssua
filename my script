@@ -1,55 +1,152 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-local SimpleUI = {}
+local TweenService = game:GetService("TweenService")
 
-function SimpleUI.CreateWindow(titleText, toggleKey)
+local ModernUI = {}
+
+-- 애니메이션 헬퍼 함수
+local function Tween(obj, props, time)
+	local info = TweenInfo.new(time or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+	local tween = TweenService:Create(obj, info, props)
+	tween:Play()
+	return tween
+end
+
+function ModernUI.CreateWindow(titleText, toggleKey)
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
 
+	-- 기존 UI가 열려있다면 중복 방지를 위해 삭제
+	if playerGui:FindFirstChild("ModernUIGui") then
+		playerGui.ModernUIGui:Destroy()
+	end
+
 	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "SimpleUIGui"
+	screenGui.Name = "ModernUIGui"
 	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
+	-- 메인 창 프레임
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.new(0, 360, 0, 260)
-	mainFrame.Position = UDim2.new(0.5, -180, 0.5, -130)
-	mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+	mainFrame.Size = UDim2.new(0, 400, 0, 300)
+	mainFrame.Position = UDim2.new(0.5, -200, 0.5, -150)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
 	mainFrame.BorderSizePixel = 0
-	mainFrame.Active = true
-	mainFrame.Draggable = true
+	mainFrame.ClipsDescendants = true
 	mainFrame.Parent = screenGui
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = mainFrame
+	local mainCorner = Instance.new("UICorner")
+	mainCorner.CornerRadius = UDim.new(0, 12)
+	mainCorner.Parent = mainFrame
 
-	local titleBar = Instance.new("TextLabel")
-	titleBar.Size = UDim2.new(1, 0, 0, 36)
-	titleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-	titleBar.Text = "  " .. (titleText or "메뉴")
-	titleBar.TextColor3 = Color3.fromRGB(255, 255, 255)
-	titleBar.Font = Enum.Font.GothamBold
-	titleBar.TextSize = 15
-	titleBar.TextXAlignment = Enum.TextXAlignment.Left
+	local mainStroke = Instance.new("UIStroke")
+	mainStroke.Color = Color3.fromRGB(55, 55, 75)
+	mainStroke.Thickness = 1.2
+	mainStroke.Parent = mainFrame
+
+	-- 상단 타이틀 바
+	local titleBar = Instance.new("Frame")
+	titleBar.Size = UDim2.new(1, 0, 0, 42)
+	titleBar.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+	titleBar.BorderSizePixel = 0
 	titleBar.Parent = mainFrame
 
-	-- 오른쪽 위 X 닫기 버튼
+	-- 상단 포인트 라인 (네온 인디고)
+	local accentLine = Instance.new("Frame")
+	accentLine.Size = UDim2.new(1, 0, 0, 2)
+	accentLine.Position = UDim2.new(0, 0, 1, -2)
+	accentLine.BackgroundColor3 = Color3.fromRGB(99, 102, 241)
+	accentLine.BorderSizePixel = 0
+	accentLine.Parent = titleBar
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -90, 1, 0)
+	titleLabel.Position = UDim2.new(0, 16, 0, 0)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Text = titleText or "CONTROL PANEL"
+	titleLabel.TextColor3 = Color3.fromRGB(245, 245, 255)
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextSize = 15
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.Parent = titleBar
+
+	-- 상단바 전용 부드러운 드래그 기능
+	local dragging, dragInput, dragStart, startPos
+	titleBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	titleBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			Tween(mainFrame, {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)}, 0.08)
+		end
+	end)
+
+	-- 최소화(-) 버튼
+	local minimized = false
+	local minBtn = Instance.new("TextButton")
+	minBtn.Size = UDim2.new(0, 28, 0, 28)
+	minBtn.Position = UDim2.new(1, -68, 0.5, -14)
+	minBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 50)
+	minBtn.Text = "—"
+	minBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 13
+	minBtn.AutoButtonColor = false
+	minBtn.Parent = titleBar
+
+	local minCorner = Instance.new("UICorner")
+	minCorner.CornerRadius = UDim.new(0, 6)
+	minCorner.Parent = minBtn
+
+	minBtn.MouseEnter:Connect(function() Tween(minBtn, {BackgroundColor3 = Color3.fromRGB(55, 55, 75)}) end)
+	minBtn.MouseLeave:Connect(function() Tween(minBtn, {BackgroundColor3 = Color3.fromRGB(38, 38, 50)}) end)
+	minBtn.MouseButton1Click:Connect(function()
+		minimized = not minimized
+		if minimized then
+			Tween(mainFrame, {Size = UDim2.new(0, 400, 0, 42)}, 0.25)
+		else
+			Tween(mainFrame, {Size = UDim2.new(0, 400, 0, 300)}, 0.25)
+		end
+	end)
+
+	-- 닫기(X) 버튼
 	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 36, 0, 36)
-	closeBtn.Position = UDim2.new(1, -36, 0, 0)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-	closeBtn.Text = "X"
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Size = UDim2.new(0, 28, 0, 28)
+	closeBtn.Position = UDim2.new(1, -34, 0.5, -14)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 50)
+	closeBtn.Text = "✕"
+	closeBtn.TextColor3 = Color3.fromRGB(235, 90, 90)
 	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 16
-	closeBtn.BorderSizePixel = 0
+	closeBtn.TextSize = 14
+	closeBtn.AutoButtonColor = false
 	closeBtn.Parent = titleBar
 
 	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 8)
+	closeCorner.CornerRadius = UDim.new(0, 6)
 	closeCorner.Parent = closeBtn
 
+	closeBtn.MouseEnter:Connect(function()
+		Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(220, 60, 60), TextColor3 = Color3.fromRGB(255, 255, 255)})
+	end)
+	closeBtn.MouseLeave:Connect(function()
+		Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(38, 38, 50), TextColor3 = Color3.fromRGB(235, 90, 90)})
+	end)
 	closeBtn.MouseButton1Click:Connect(function()
 		screenGui:Destroy()
 	end)
@@ -62,70 +159,141 @@ function SimpleUI.CreateWindow(titleText, toggleKey)
 		end
 	end)
 
+	-- 콘텐츠 스크롤 영역
 	local container = Instance.new("ScrollingFrame")
-	container.Size = UDim2.new(1, -20, 1, -50)
-	container.Position = UDim2.new(0, 10, 0, 44)
+	container.Size = UDim2.new(1, -24, 1, -56)
+	container.Position = UDim2.new(0, 12, 0, 50)
 	container.BackgroundTransparency = 1
-	container.ScrollBarThickness = 4
+	container.ScrollBarThickness = 3
+	container.ScrollBarImageColor3 = Color3.fromRGB(99, 102, 241)
 	container.CanvasSize = UDim2.new(0, 0, 0, 0)
 	container.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	container.BorderSizePixel = 0
 	container.Parent = mainFrame
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)
 	listLayout.Parent = container
 
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 2)
+	padding.PaddingBottom = UDim.new(0, 6)
+	padding.PaddingLeft = UDim.new(0, 2)
+	padding.PaddingRight = UDim.new(0, 4)
+	padding.Parent = container
+
 	local Window = {}
 
+	-- 버튼 생성 함수
 	function Window:NewButton(buttonText, callback)
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -6, 0, 38)
-		btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
-		btn.Text = buttonText
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.Font = Enum.Font.GothamSemibold
-		btn.TextSize = 14
+		btn.Size = UDim2.new(1, 0, 0, 40)
+		btn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+		btn.Text = ""
+		btn.AutoButtonColor = false
 		btn.Parent = container
 
 		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.CornerRadius = UDim.new(0, 8)
 		btnCorner.Parent = btn
 
+		local btnStroke = Instance.new("UIStroke")
+		btnStroke.Color = Color3.fromRGB(45, 45, 62)
+		btnStroke.Thickness = 1
+		btnStroke.Parent = btn
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -40, 1, 0)
+		label.Position = UDim2.new(0, 14, 0, 0)
+		label.BackgroundTransparency = 1
+		label.Text = buttonText
+		label.TextColor3 = Color3.fromRGB(235, 235, 245)
+		label.Font = Enum.Font.GothamMedium
+		label.TextSize = 14
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Parent = btn
+
+		local arrow = Instance.new("TextLabel")
+		arrow.Size = UDim2.new(0, 20, 1, 0)
+		arrow.Position = UDim2.new(1, -28, 0, 0)
+		arrow.BackgroundTransparency = 1
+		arrow.Text = "›"
+		arrow.TextColor3 = Color3.fromRGB(130, 130, 160)
+		arrow.Font = Enum.Font.GothamBold
+		arrow.TextSize = 20
+		arrow.Parent = btn
+
+		btn.MouseEnter:Connect(function()
+			Tween(btn, {BackgroundColor3 = Color3.fromRGB(38, 38, 52)})
+			Tween(btnStroke, {Color = Color3.fromRGB(99, 102, 241)})
+			Tween(arrow, {Position = UDim2.new(1, -24, 0, 0), TextColor3 = Color3.fromRGB(99, 102, 241)})
+		end)
+
+		btn.MouseLeave:Connect(function()
+			Tween(btn, {BackgroundColor3 = Color3.fromRGB(28, 28, 38)})
+			Tween(btnStroke, {Color = Color3.fromRGB(45, 45, 62)})
+			Tween(arrow, {Position = UDim2.new(1, -28, 0, 0), TextColor3 = Color3.fromRGB(130, 130, 160)})
+		end)
+
 		btn.MouseButton1Click:Connect(function()
+			Tween(btn, {BackgroundColor3 = Color3.fromRGB(99, 102, 241)}, 0.1)
+			task.delay(0.1, function()
+				Tween(btn, {BackgroundColor3 = Color3.fromRGB(38, 38, 52)}, 0.15)
+			end)
 			if callback then callback() end
 		end)
 	end
 
+	-- 토글 스위치 생성 함수
 	function Window:NewToggle(toggleText, callback)
 		local isOn = false
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -6, 0, 38)
-		btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
-		btn.Text = toggleText .. " : OFF"
-		btn.TextColor3 = Color3.fromRGB(220, 220, 220)
-		btn.Font = Enum.Font.GothamSemibold
-		btn.TextSize = 14
+		btn.Size = UDim2.new(1, 0, 0, 40)
+		btn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+		btn.Text = ""
+		btn.AutoButtonColor = false
 		btn.Parent = container
 
 		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.CornerRadius = UDim.new(0, 8)
 		btnCorner.Parent = btn
 
-		btn.MouseButton1Click:Connect(function()
-			isOn = not isOn
-			if isOn then
-				btn.Text = toggleText .. " : ON"
-				btn.BackgroundColor3 = Color3.fromRGB(45, 160, 95)
-			else
-				btn.Text = toggleText .. " : OFF"
-				btn.BackgroundColor3 = Color3.fromRGB(50, 55, 65)
-			end
-			if callback then callback(isOn) end
-		end)
-	end
+		local btnStroke = Instance.new("UIStroke")
+		btnStroke.Color = Color3.fromRGB(45, 45, 62)
+		btnStroke.Thickness = 1
+		btnStroke.Parent = btn
 
-	return Window
-end
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -70, 1, 0)
+		label.Position = UDim2.new(0, 14, 0, 0)
+		label.BackgroundTransparency = 1
+		label.Text = toggleText
+		label.TextColor3 = Color3.fromRGB(235, 235, 245)
+		label.Font = Enum.Font.GothamMedium
+		label.TextSize = 14
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Parent = btn
 
-return SimpleUI
+		-- 스위치 배경 (알약 모양)
+		local switchBg = Instance.new("Frame")
+		switchBg.Size = UDim2.new(0, 42, 0, 22)
+		switchBg.Position = UDim2.new(1, -54, 0.5, -11)
+		switchBg.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+		switchBg.Parent = btn
 
+		local switchCorner = Instance.new("UICorner")
+		switchCorner.CornerRadius = UDim.new(1, 0)
+		switchCorner.Parent = switchBg
+
+		-- 스위치 동그라미 노브
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.new(0, 16, 0, 16)
+		knob.Position = UDim2.new(0, 3, 0.5, -8)
+		knob.BackgroundColor3 = Color3.fromRGB(200, 200, 215)
+		knob.Parent = switchBg
+
+		local knobCorner = Instance.new("UICorner")
+		knobCorner.CornerRadius = UDim.new(1, 0)
+		knobCorner.Parent = knob
+
+		btn.MouseEnter:Connect(function()

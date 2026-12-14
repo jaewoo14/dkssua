@@ -1,70 +1,58 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-
 local ModernUI = {}
 
 local function Tween(obj, props, time)
-	local info = TweenInfo.new(time or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-	local tween = TweenService:Create(obj, info, props)
-	tween:Play()
-	return tween
+	TweenService:Create(obj, TweenInfo.new(time or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props):Play()
 end
 
 function ModernUI.CreateWindow(titleText, toggleKey)
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
-
-	if playerGui:FindFirstChild("ModernUIGui") then
-		playerGui.ModernUIGui:Destroy()
-	end
+	if playerGui:FindFirstChild("ModernUIGui") then playerGui.ModernUIGui:Destroy() end
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "ModernUIGui"
 	screenGui.ResetOnSpawn = false
-	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.new(0, 400, 0, 300)
-	mainFrame.Position = UDim2.new(0.5, -200, 0.5, -150)
+	mainFrame.Size = UDim2.new(0, 380, 0, 280)
+	mainFrame.Position = UDim2.new(0.5, -190, 0.5, -140)
 	mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-	mainFrame.BorderSizePixel = 0
 	mainFrame.ClipsDescendants = true
 	mainFrame.Parent = screenGui
 
-	local mainCorner = Instance.new("UICorner")
-	mainCorner.CornerRadius = UDim.new(0, 12)
-	mainCorner.Parent = mainFrame
-
-	local mainStroke = Instance.new("UIStroke")
-	mainStroke.Color = Color3.fromRGB(55, 55, 75)
-	mainStroke.Thickness = 1.2
-	mainStroke.Parent = mainFrame
+	local c1 = Instance.new("UICorner", mainFrame)
+	c1.CornerRadius = UDim.new(0, 12)
+	local s1 = Instance.new("UIStroke", mainFrame)
+	s1.Color = Color3.fromRGB(60, 60, 85)
+	s1.Thickness = 1.2
 
 	local titleBar = Instance.new("Frame")
-	titleBar.Size = UDim2.new(1, 0, 0, 42)
+	titleBar.Size = UDim2.new(1, 0, 0, 40)
 	titleBar.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
 	titleBar.BorderSizePixel = 0
 	titleBar.Parent = mainFrame
 
-	local accentLine = Instance.new("Frame")
-	accentLine.Size = UDim2.new(1, 0, 0, 2)
-	accentLine.Position = UDim2.new(0, 0, 1, -2)
-	accentLine.BackgroundColor3 = Color3.fromRGB(99, 102, 241)
-	accentLine.BorderSizePixel = 0
-	accentLine.Parent = titleBar
+	local line = Instance.new("Frame")
+	line.Size = UDim2.new(1, 0, 0, 2)
+	line.Position = UDim2.new(0, 0, 1, -2)
+	line.BackgroundColor3 = Color3.fromRGB(99, 102, 241)
+	line.BorderSizePixel = 0
+	line.Parent = titleBar
 
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -90, 1, 0)
-	titleLabel.Position = UDim2.new(0, 16, 0, 0)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = titleText or "CONTROL PANEL"
-	titleLabel.TextColor3 = Color3.fromRGB(245, 245, 255)
-	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.TextSize = 15
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	titleLabel.Parent = titleBar
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -80, 1, 0)
+	title.Position = UDim2.new(0, 14, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Text = titleText or "MENU"
+	title.TextColor3 = Color3.fromRGB(245, 245, 255)
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 15
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = titleBar
 
 	local dragging, dragInput, dragStart, startPos
 	titleBar.InputBegan:Connect(function(input)
@@ -73,16 +61,12 @@ function ModernUI.CreateWindow(titleText, toggleKey)
 			dragStart = input.Position
 			startPos = mainFrame.Position
 			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
 			end)
 		end
 	end)
 	titleBar.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
 		if input == dragInput and dragging then
@@ -93,70 +77,46 @@ function ModernUI.CreateWindow(titleText, toggleKey)
 
 	local minimized = false
 	local minBtn = Instance.new("TextButton")
-	minBtn.Size = UDim2.new(0, 28, 0, 28)
-	minBtn.Position = UDim2.new(1, -68, 0.5, -14)
+	minBtn.Size = UDim2.new(0, 26, 0, 26)
+	minBtn.Position = UDim2.new(1, -64, 0.5, -13)
 	minBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 50)
-	minBtn.Text = "—"
+	minBtn.Text = "-"
 	minBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
 	minBtn.Font = Enum.Font.GothamBold
-	minBtn.TextSize = 13
+	minBtn.TextSize = 16
 	minBtn.AutoButtonColor = false
 	minBtn.Parent = titleBar
+	Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 
-	local minCorner = Instance.new("UICorner")
-	minCorner.CornerRadius = UDim.new(0, 6)
-	minCorner.Parent = minBtn
-
-	minBtn.MouseEnter:Connect(function()
-		Tween(minBtn, {BackgroundColor3 = Color3.fromRGB(55, 55, 75)})
-	end)
-	minBtn.MouseLeave:Connect(function()
-		Tween(minBtn, {BackgroundColor3 = Color3.fromRGB(38, 38, 50)})
-	end)
 	minBtn.MouseButton1Click:Connect(function()
 		minimized = not minimized
-		if minimized then
-			Tween(mainFrame, {Size = UDim2.new(0, 400, 0, 42)}, 0.25)
-		else
-			Tween(mainFrame, {Size = UDim2.new(0, 400, 0, 300)}, 0.25)
-		end
+		Tween(mainFrame, {Size = minimized and UDim2.new(0, 380, 0, 40) or UDim2.new(0, 380, 0, 280)}, 0.25)
 	end)
 
 	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 28, 0, 28)
-	closeBtn.Position = UDim2.new(1, -34, 0.5, -14)
+	closeBtn.Size = UDim2.new(0, 26, 0, 26)
+	closeBtn.Position = UDim2.new(1, -32, 0.5, -13)
 	closeBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 50)
-	closeBtn.Text = "✕"
+	closeBtn.Text = "X"
 	closeBtn.TextColor3 = Color3.fromRGB(235, 90, 90)
 	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 14
+	closeBtn.TextSize = 13
 	closeBtn.AutoButtonColor = false
 	closeBtn.Parent = titleBar
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 6)
-	closeCorner.Parent = closeBtn
-
-	closeBtn.MouseEnter:Connect(function()
-		Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(220, 60, 60), TextColor3 = Color3.fromRGB(255, 255, 255)})
-	end)
-	closeBtn.MouseLeave:Connect(function()
-		Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(38, 38, 50), TextColor3 = Color3.fromRGB(235, 90, 90)})
-	end)
-	closeBtn.MouseButton1Click:Connect(function()
-		screenGui:Destroy()
-	end)
+	closeBtn.MouseButton1Click:Connect(function() screenGui:Destroy() end)
 
 	local key = toggleKey or Enum.KeyCode.RightShift
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if not gameProcessed and input.KeyCode == key and screenGui.Parent then
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if not gp and input.KeyCode == key and screenGui.Parent then
 			mainFrame.Visible = not mainFrame.Visible
 		end
 	end)
 
 	local container = Instance.new("ScrollingFrame")
-	container.Size = UDim2.new(1, -24, 1, -56)
-	container.Position = UDim2.new(0, 12, 0, 50)
+	container.Size = UDim2.new(1, -24, 1, -52)
+	container.Position = UDim2.new(0, 12, 0, 46)
 	container.BackgroundTransparency = 1
 	container.ScrollBarThickness = 3
 	container.ScrollBarImageColor3 = Color3.fromRGB(99, 102, 241)
@@ -165,74 +125,44 @@ function ModernUI.CreateWindow(titleText, toggleKey)
 	container.BorderSizePixel = 0
 	container.Parent = mainFrame
 
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 8)
-	listLayout.Parent = container
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 2)
-	padding.PaddingBottom = UDim.new(0, 6)
-	padding.PaddingLeft = UDim.new(0, 2)
-	padding.PaddingRight = UDim.new(0, 4)
-	padding.Parent = container
+	local layout = Instance.new("UIListLayout", container)
+	layout.Padding = UDim.new(0, 8)
 
 	local Window = {}
 
 	function Window:NewButton(buttonText, callback)
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, 0, 0, 40)
+		btn.Size = UDim2.new(1, -4, 0, 38)
 		btn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 		btn.Text = ""
 		btn.AutoButtonColor = false
 		btn.Parent = container
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+		local st = Instance.new("UIStroke", btn)
+		st.Color = Color3.fromRGB(45, 45, 62)
 
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 8)
-		btnCorner.Parent = btn
-
-		local btnStroke = Instance.new("UIStroke")
-		btnStroke.Color = Color3.fromRGB(45, 45, 62)
-		btnStroke.Thickness = 1
-		btnStroke.Parent = btn
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, -40, 1, 0)
-		label.Position = UDim2.new(0, 14, 0, 0)
-		label.BackgroundTransparency = 1
-		label.Text = buttonText
-		label.TextColor3 = Color3.fromRGB(235, 235, 245)
-		label.Font = Enum.Font.GothamMedium
-		label.TextSize = 14
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.Parent = btn
-
-		local arrow = Instance.new("TextLabel")
-		arrow.Size = UDim2.new(0, 20, 1, 0)
-		arrow.Position = UDim2.new(1, -28, 0, 0)
-		arrow.BackgroundTransparency = 1
-		arrow.Text = "›"
-		arrow.TextColor3 = Color3.fromRGB(130, 130, 160)
-		arrow.Font = Enum.Font.GothamBold
-		arrow.TextSize = 20
-		arrow.Parent = btn
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -30, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = buttonText
+		lbl.TextColor3 = Color3.fromRGB(235, 235, 245)
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 14
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = btn
 
 		btn.MouseEnter:Connect(function()
 			Tween(btn, {BackgroundColor3 = Color3.fromRGB(38, 38, 52)})
-			Tween(btnStroke, {Color = Color3.fromRGB(99, 102, 241)})
-			Tween(arrow, {Position = UDim2.new(1, -24, 0, 0), TextColor3 = Color3.fromRGB(99, 102, 241)})
+			Tween(st, {Color = Color3.fromRGB(99, 102, 241)})
 		end)
-
 		btn.MouseLeave:Connect(function()
 			Tween(btn, {BackgroundColor3 = Color3.fromRGB(28, 28, 38)})
-			Tween(btnStroke, {Color = Color3.fromRGB(45, 45, 62)})
-			Tween(arrow, {Position = UDim2.new(1, -28, 0, 0), TextColor3 = Color3.fromRGB(130, 130, 160)})
+			Tween(st, {Color = Color3.fromRGB(45, 45, 62)})
 		end)
-
 		btn.MouseButton1Click:Connect(function()
 			Tween(btn, {BackgroundColor3 = Color3.fromRGB(99, 102, 241)}, 0.1)
-			task.delay(0.1, function()
-				Tween(btn, {BackgroundColor3 = Color3.fromRGB(38, 38, 52)}, 0.15)
-			end)
+			task.delay(0.1, function() Tween(btn, {BackgroundColor3 = Color3.fromRGB(38, 38, 52)}, 0.15) end)
 			if callback then callback() end
 		end)
 	end
@@ -240,59 +170,52 @@ function ModernUI.CreateWindow(titleText, toggleKey)
 	function Window:NewToggle(toggleText, callback)
 		local isOn = false
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, 0, 0, 40)
+		btn.Size = UDim2.new(1, -4, 0, 38)
 		btn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 		btn.Text = ""
 		btn.AutoButtonColor = false
 		btn.Parent = container
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+		local st = Instance.new("UIStroke", btn)
+		st.Color = Color3.fromRGB(45, 45, 62)
 
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 8)
-		btnCorner.Parent = btn
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -65, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = toggleText
+		lbl.TextColor3 = Color3.fromRGB(235, 235, 245)
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 14
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = btn
 
-		local btnStroke = Instance.new("UIStroke")
-		btnStroke.Color = Color3.fromRGB(45, 45, 62)
-		btnStroke.Thickness = 1
-		btnStroke.Parent = btn
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, -70, 1, 0)
-		label.Position = UDim2.new(0, 14, 0, 0)
-		label.BackgroundTransparency = 1
-		label.Text = toggleText
-		label.TextColor3 = Color3.fromRGB(235, 235, 245)
-		label.Font = Enum.Font.GothamMedium
-		label.TextSize = 14
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.Parent = btn
-
-		local switchBg = Instance.new("Frame")
-		switchBg.Size = UDim2.new(0, 42, 0, 22)
-		switchBg.Position = UDim2.new(1, -54, 0.5, -11)
-		switchBg.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-		switchBg.Parent = btn
-
-		local switchCorner = Instance.new("UICorner")
-		switchCorner.CornerRadius = UDim.new(1, 0)
-		switchCorner.Parent = switchBg
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.new(0, 40, 0, 20)
+		bg.Position = UDim2.new(1, -50, 0.5, -10)
+		bg.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+		bg.Parent = btn
+		Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
 
 		local knob = Instance.new("Frame")
-		knob.Size = UDim2.new(0, 16, 0, 16)
-		knob.Position = UDim2.new(0, 3, 0.5, -8)
+		knob.Size = UDim2.new(0, 14, 0, 14)
+		knob.Position = UDim2.new(0, 3, 0.5, -7)
 		knob.BackgroundColor3 = Color3.fromRGB(200, 200, 215)
-		knob.Parent = switchBg
-
-		local knobCorner = Instance.new("UICorner")
-		knobCorner.CornerRadius = UDim.new(1, 0)
-		knobCorner.Parent = knob
-
-		btn.MouseEnter:Connect(function()
-			Tween(btn, {BackgroundColor3 = Color3.fromRGB(36, 36, 48)})
-		end)
-		btn.MouseLeave:Connect(function()
-			Tween(btn, {BackgroundColor3 = Color3.fromRGB(28, 28, 38)})
-		end)
+		knob.Parent = bg
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 		btn.MouseButton1Click:Connect(function()
 			isOn = not isOn
-			if isOn then
+			Tween(bg, {BackgroundColor3 = isOn and Color3.fromRGB(99, 102, 241) or Color3.fromRGB(50, 50, 65)}, 0.2)
+			Tween(knob, {Position = isOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7), BackgroundColor3 = isOn and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 215)}, 0.2)
+			Tween(st, {Color = isOn and Color3.fromRGB(99, 102, 241) or Color3.fromRGB(45, 45, 62)}, 0.2)
+			if callback then callback(isOn) end
+		end)
+	end
+
+	return Window
+end
+
+local Window = ModernUI.CreateWindow("내 게임 메뉴")
+Window:NewButton("테스트 버튼", function() print("버튼 클릭됨!") end)
+Window:NewToggle("테스트 토글", function(state) print("토글 상태:", state) end)

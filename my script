@@ -6,6 +6,7 @@ local Services = {
 }
 
 local Client = Services.Players.LocalPlayer
+local Mouse = Client:GetMouse()
 local toggleKey = Enum.KeyCode.RightShift
 local isBindingKey = false
 
@@ -26,8 +27,8 @@ rootGui.ResetOnSpawn = false
 rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local mainFrame = Instance.new("Frame", rootGui)
-mainFrame.Size = UDim2.new(0, 560, 0, 380)
-mainFrame.Position = UDim2.new(0.5, -280, 0.5, -190)
+mainFrame.Size = UDim2.new(0, 560, 0, 410)
+mainFrame.Position = UDim2.new(0.5, -280, 0.5, -205)
 mainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 mainFrame.BackgroundTransparency = 0.12
 mainFrame.ClipsDescendants = true
@@ -93,7 +94,7 @@ minBtn.Font = Enum.Font.GothamBold
 minBtn.TextSize = 13
 minBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
-	Tween(mainFrame, {Size = minimized and UDim2.new(0, 560, 0, 48) or UDim2.new(0, 560, 0, 380)}, 0.25)
+	Tween(mainFrame, {Size = minimized and UDim2.new(0, 560, 0, 48) or UDim2.new(0, 560, 0, 410)}, 0.25)
 end)
 
 local closeBtn = Instance.new("TextButton", header)
@@ -290,7 +291,7 @@ local function AddSliderCard(parent, titleStr, minVal, maxVal, defaultVal, callb
 	track.Position = UDim2.new(1, -130, 0.5, -2)
 	track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
 	track.Text = ""
-	track.AutoButtonColor = false
+track.AutoButtonColor = false
 Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 local initPct = (defaultVal - minVal) / (maxVal - minVal)
 local fill = Instance.new("Frame", track)
@@ -329,24 +330,35 @@ update(input)
 end
 end)
 end
-local function AddToggleCard(parent, titleStr, callback)
+local function AddToggleCard(parent, titleStr, descStr, callback)
 local state = false
 local card = Instance.new("TextButton", parent)
-card.Size = UDim2.new(1, 0, 0, 48)
+card.Size = UDim2.new(1, 0, 0, descStr and 56 or 48)
 card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
 card.BackgroundTransparency = 0.25
 card.Text = ""
 card.AutoButtonColor = false
 Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
 local t = Instance.new("TextLabel", card)
-t.Size = UDim2.new(1, -80, 1, 0)
-t.Position = UDim2.new(0, 14, 0, 0)
+t.Size = UDim2.new(1, -80, 0, 20)
+t.Position = UDim2.new(0, 14, 0, descStr and 8 or 14)
 t.BackgroundTransparency = 1
 t.Text = titleStr
 t.TextColor3 = Color3.fromRGB(240, 240, 245)
 t.Font = Enum.Font.GothamBold
 t.TextSize = 13
 t.TextXAlignment = Enum.TextXAlignment.Left
+if descStr then
+local d = Instance.new("TextLabel", card)
+d.Size = UDim2.new(1, -80, 0, 16)
+d.Position = UDim2.new(0, 14, 0, 30)
+d.BackgroundTransparency = 1
+d.Text = descStr
+d.TextColor3 = Color3.fromRGB(160, 160, 170)
+d.Font = Enum.Font.Gotham
+d.TextSize = 11
+d.TextXAlignment = Enum.TextXAlignment.Left
+end
 local pill = Instance.new("Frame", card)
 pill.Size = UDim2.new(0, 42, 0, 22)
 pill.Position = UDim2.new(1, -56, 0.5, -11)
@@ -367,13 +379,82 @@ BackgroundColor3 = state and Color3.fromRGB(25, 25, 30) or Color3.fromRGB(255, 2
 if callback then callback(state) end
 end)
 end
+-- 플레이어 선택 & 순간이동 카드 생성 함수
+local function AddPlayerTPCard(parent)
+local selectedPlayer = nil
+local card = Instance.new("Frame", parent)
+card.Size = UDim2.new(1, 0, 0, 92)
+card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+card.BackgroundTransparency = 0.25
+Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+local t = Instance.new("TextLabel", card)
+t.Size = UDim2.new(1, -24, 0, 20)
+t.Position = UDim2.new(0, 14, 0, 8)
+t.BackgroundTransparency = 1
+t.Text = "Player Teleport"
+t.TextColor3 = Color3.fromRGB(240, 240, 245)
+t.Font = Enum.Font.GothamBold
+t.TextSize = 13
+t.TextXAlignment = Enum.TextXAlignment.Left
+local selectBtn = Instance.new("TextButton", card)
+selectBtn.Size = UDim2.new(1, -110, 0, 32)
+selectBtn.Position = UDim2.new(0, 14, 0, 44)
+selectBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 56)
+selectBtn.Text = "플레이어 선택 (클릭)"
+selectBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
+selectBtn.Font = Enum.Font.GothamMedium
+selectBtn.TextSize = 12
+Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 6)
+local tpBtn = Instance.new("TextButton", card)
+tpBtn.Size = UDim2.new(0, 76, 0, 32)
+tpBtn.Position = UDim2.new(1, -90, 0, 44)
+tpBtn.BackgroundColor3 = Color3.fromRGB(70, 110, 230)
+tpBtn.Text = "이동 (TP)"
+tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpBtn.Font = Enum.Font.GothamBold
+tpBtn.TextSize = 12
+Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
+local idx = 0
+selectBtn.MouseButton1Click:Connect(function()
+local list = {}
+for _, p in ipairs(Services.Players:GetPlayers()) do
+if p ~= Client then
+table.insert(list, p)
+end
+end
+if #list == 0 then
+selectedPlayer = nil
+selectBtn.Text = "다른 플레이어 없음"
+return
+end
+idx = (idx % #list) + 1
+selectedPlayer = list[idx]
+selectBtn.Text = selectedPlayer.DisplayName .. " (@" .. selectedPlayer.Name .. ")"
+end)
+tpBtn.MouseButton1Click:Connect(function()
+if selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart") then
+if Client.Character and Client.Character:FindFirstChild("HumanoidRootPart") then
+Client.Character.HumanoidRootPart.CFrame = selectedPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0, 0, 3)
+end
+end
+end)
+end
+-- ==========================================
+-- 탭 구성 및 기능 연결
+-- ==========================================
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
+-- About 탭
 local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
 local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
+-- Player 탭 변수들
 local targetSpeed = 16
 local speedModified = false
 local infJumpEnabled = false
+local clickTpEnabled = false
+local flyEnabled = false
+local flySpeed = 60
+-- 1. WalkSpeed
 AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
 targetSpeed = val
 speedModified = true
@@ -381,23 +462,92 @@ if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
 Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = val
 end
 end)
-AddToggleCard(playerPage, "Infinite Jump", function(state)
+-- 2. Infinite Jump
+AddToggleCard(playerPage, "Infinite Jump", "공중에서도 제한 없이 점프합니다", function(state)
 infJumpEnabled = state
 end)
--- 매 프레임마다 속도 고정 (게임 기본 속도 덮어쓰기 방지)
-local speedLoop
-speedLoop = Services.Run.Heartbeat:Connect(function()
-if not rootGui or not rootGui.Parent then
-speedLoop:Disconnect()
-return
-end
-if speedModified and Client.Character then
-local hum = Client.Character:FindFirstChildOfClass("Humanoid")
-if hum and hum.WalkSpeed ~= targetSpeed then
-hum.WalkSpeed = targetSpeed
+-- 3. Click TP (Ctrl + 좌클릭 순간이동)
+AddToggleCard(playerPage, "Click TP (Ctrl + Click)", "Ctrl 키를 누른 채 마우스 클릭 위치로 이동", function(state)
+clickTpEnabled = state
+end)
+-- 4. Fly & Fly Speed
+AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
+flyEnabled = state
+local char = Client.Character
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if state and hum and hrp then
+hum.PlatformStand = true
+local bg = Instance.new("BodyGyro", hrp)
+bg.Name = "AetherFlyGyro"
+bg.P = 9e4
+bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+bg.CFrame = hrp.CFrame
+local bv = Instance.new("BodyVelocity", hrp)
+bv.Name = "AetherFlyVel"
+bv.Velocity = Vector3.new(0, 0, 0)
+bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+else
+if hum then hum.PlatformStand = false end
+if hrp then
+if hrp:FindFirstChild("AetherFlyGyro") then hrp.AetherFlyGyro:Destroy() end
+if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
 end
 end
 end)
+AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
+flySpeed = val
+end)
+-- 5. Player TP
+AddPlayerTPCard(playerPage)
+-- ==========================================
+-- 실시간 루프 및 이벤트 처리
+-- ==========================================
+local mainLoop
+mainLoop = Services.Run.Heartbeat:Connect(function()
+if not rootGui or not rootGui.Parent then
+mainLoop:Disconnect()
+local char = Client.Character
+if char then
+local hum = char:FindFirstChildOfClass("Humanoid")
+local hrp = char:FindFirstChild("HumanoidRootPart")
+if hum then hum.PlatformStand = false end
+if hrp then
+if hrp:FindFirstChild("AetherFlyGyro") then hrp.AetherFlyGyro:Destroy() end
+if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
+end
+end
+return
+end
+local char = Client.Character
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+-- 속도 유지
+if speedModified and hum and hum.WalkSpeed ~= targetSpeed then
+hum.WalkSpeed = targetSpeed
+end
+-- 플라이 이동 처리
+if flyEnabled and hrp and hum then
+local bg = hrp:FindFirstChild("AetherFlyGyro")
+local bv = hrp:FindFirstChild("AetherFlyVel")
+if bg and bv then
+local cam = workspace.CurrentCamera
+local moveDir = Vector3.new(0, 0, 0)
+if Services.Input:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cam.CFrame.LookVector end
+if Services.Input:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cam.CFrame.LookVector end
+if Services.Input:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cam.CFrame.RightVector end
+if Services.Input:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cam.CFrame.RightVector end
+if Services.Input:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
+if Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
+if moveDir.Magnitude > 0 then
+moveDir = moveDir.Unit
+end
+bv.Velocity = moveDir * flySpeed
+bg.CFrame = cam.CFrame
+end
+end
+end)
+-- 무한 점프
 Services.Input.JumpRequest:Connect(function()
 if infJumpEnabled and Client.Character then
 local hum = Client.Character:FindFirstChildOfClass("Humanoid")
@@ -406,6 +556,15 @@ hum:ChangeState(Enum.HumanoidStateType.Jumping)
 end
 end
 end)
+-- 클릭 순간이동 (Ctrl + 마우스 왼쪽 클릭)
+Mouse.Button1Down:Connect(function()
+if clickTpEnabled and (Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) or Services.Input:IsKeyDown(Enum.KeyCode.RightControl)) then
+if Client.Character and Client.Character:FindFirstChild("HumanoidRootPart") and Mouse.Hit then
+Client.Character.HumanoidRootPart.CFrame = CFrame.new(Mouse.Hit.Position + Vector3.new(0, 3, 0))
+end
+end
+end)
+-- 단축키 설정 및 UI 토글
 Services.Input.InputBegan:Connect(function(input, gp)
 if isBindingKey then
 if input.UserInputType == Enum.UserInputType.Keyboard then
@@ -421,6 +580,7 @@ if not gp and input.KeyCode == toggleKey and rootGui.Parent then
 mainFrame.Visible = not mainFrame.Visible
 end
 end)
+-- 기본 About 탭 활성화
 pages["About"].Visible = true
 tabButtons["About"].btn.BackgroundTransparency = 0.2
 tabButtons["About"].lbl.TextColor3 = Color3.fromRGB(255, 255, 255)

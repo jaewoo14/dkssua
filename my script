@@ -477,9 +477,9 @@ local nextAuraScan = 0
 local nextAuraAttack = 0
 local auraTarget = nil
 
-local auraStatus = AddInfoCard(playerPage, "Kill Aura", "Off")
+local auraStatus = AddInfoCard(farmPage, "Kill Aura", "Off")
 
-AddToggleCard(playerPage, "Kill Aura", "범위 안의 가장 가까운 NPC를 자동 공격합니다", function(state)
+AddToggleCard(farmPage, "Kill Aura", "범위 안의 가장 가까운 NPC를 자동 공격합니다", function(state)
 	killAuraEnabled = state
 	auraTarget = nil
 	nextAuraScan = 0
@@ -487,7 +487,7 @@ AddToggleCard(playerPage, "Kill Aura", "범위 안의 가장 가까운 NPC를 �
 	auraStatus.Text = state and "Searching..." or "Off"
 end)
 
-AddSliderCard(playerPage, "Kill Aura Range", 6, 30, 18, function(val)
+AddSliderCard(farmPage, "Kill Aura Range", 6, 300, 18, function(val)
 	killAuraRange = val
 	auraTarget = nil
 	nextAuraScan = 0

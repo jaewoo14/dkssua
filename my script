@@ -522,67 +522,136 @@ local autoFarmEnabled = false
 local farmRange = 8
 local farmSearchRadius = 300
 local nextFarmScan = 0
+local nextFarmMove = 0
 local nextFarmAttack = 0
 local farmTarget = nil
+local farmAttackInterval = 0.45
 
 local farmStatus = AddInfoCard(farmPage, "Auto Farm", "Off")
 
-AddToggleCard(farmPage, "Auto Farm", "Move to the nearest monster and use basic attack", function(state)
+AddToggleCard(farmPage, "Auto Farm", "Find the nearest living NPC and use basic attack", function(state)
 	autoFarmEnabled = state
 	farmTarget = nil
+	nextFarmScan = 0
+	nextFarmMove = 0
+	nextFarmAttack = 0
 	farmStatus.Text = state and "Searching..." or "Off"
+
+	local char = Client.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not state and hum then
+		hum:MoveTo(char:GetPivot().Position)
+	end
 end)
 
 AddSliderCard(farmPage, "Farm Range", 4, 30, 8, function(val)
 	farmRange = val
 end)
 
+local function getMonsterParts(humanoid)
+	if not humanoid or not humanoid:IsA("Humanoid") or humanoid.Health <= 0 then
+		return nil, nil
+	end
+
+	local model = humanoid.Parent
+	if not model or not model:IsA("Model") or model == Client.Character then
+		return nil, nil
+	end
+
+	if Services.Players:GetPlayerFromCharacter(model) then
+		return nil, nil
+	end
+
+	local root = model:FindFirstChild("HumanoidRootPart")
+		or model:FindFirstChild("UpperTorso")
+		or model:FindFirstChild("Torso")
+
+	if not root or not root:IsA("BasePart") then
+		return nil, nil
+	end
+
+	return model, root
+end
+
 local function findNearestMonster(origin)
-	local best, bestDist = nil, farmSearchRadius
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if d:IsA("Humanoid") and d.Health > 0 then
-			local model = d.Parent
-			if model and model ~= Client.Character and not Services.Players:GetPlayerFromCharacter(model) then
-				local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
-				if root then
-					local dist = (root.Position - origin.Position).Magnitude
-					if dist < bestDist then
-						bestDist = dist
-						best = root
-					end
+	local bestModel = nil
+	local bestRoot = nil
+	local bestHumanoid = nil
+	local bestDist = farmSearchRadius
+
+	for _, object in ipairs(workspace:GetDescendants()) do
+		if object:IsA("Humanoid") then
+			local model, root = getMonsterParts(object)
+			if model and root then
+				local dist = (root.Position - origin.Position).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					bestModel = model
+					bestRoot = root
+					bestHumanoid = object
 				end
 			end
 		end
 	end
-	return best
+
+	return bestModel, bestRoot, bestHumanoid
 end
 
 local function fireBasicAttack()
-	local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	local replicatedStorage = game:GetService("ReplicatedStorage")
+	local folder = replicatedStorage:FindFirstChild("Remotes")
 	local remote = folder and folder:FindFirstChild("UseBasic")
-	if remote then
+
+	if remote and remote:IsA("RemoteEvent") then
 		remote:FireServer()
+		return true
+	end
+
+	return false
+end
+
+local function setFarmStatus(statusText)
+	if farmStatus and farmStatus.Parent and farmStatus.Text ~= statusText then
+		farmStatus.Text = statusText
 	end
 end
 
-local function setFarmStatus(text)
-	if farmStatus.Text ~= text then
-		farmStatus.Text = text
+local function isFarmTargetAlive()
+	if not farmTarget or not farmTarget.model or not farmTarget.model.Parent then
+		return false
 	end
+
+	if not farmTarget.humanoid or not farmTarget.humanoid.Parent or farmTarget.humanoid.Health <= 0 then
+		return false
+	end
+
+	if not farmTarget.root or not farmTarget.root.Parent then
+		return false
+	end
+
+	return true
 end
 
 local mainLoop
 mainLoop = Services.Run.Heartbeat:Connect(function()
 	if not rootGui or not rootGui.Parent then
 		mainLoop:Disconnect()
+
 		local char = Client.Character
 		if char then
 			local hum = char:FindFirstChildOfClass("Humanoid")
 			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if hum then hum.PlatformStand = false end
+			if hum then
+				hum.PlatformStand = false
+				hum:MoveTo(char:GetPivot().Position)
+			end
 			if hrp then
-				if hrp:FindFirstChild("AetherFlyGyro") then hrp.AetherFlyGyro:Destroy() end
-				if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
+				if hrp:FindFirstChild("AetherFlyGyro") then
+					hrp.AetherFlyGyro:Destroy()
+				end
+				if hrp:FindFirstChild("AetherFlyVel") then
+					hrp.AetherFlyVel:Destroy()
+				end
 			end
 		end
 		return
@@ -599,53 +668,99 @@ mainLoop = Services.Run.Heartbeat:Connect(function()
 	if flyEnabled and hrp and hum and not autoFarmEnabled then
 		local bg = hrp:FindFirstChild("AetherFlyGyro")
 		local bv = hrp:FindFirstChild("AetherFlyVel")
+
 		if bg and bv then
 			local cam = workspace.CurrentCamera
-			local moveDir = Vector3.new(0, 0, 0)
-			if Services.Input:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cam.CFrame.LookVector end
-			if Services.Input:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cam.CFrame.LookVector end
-			if Services.Input:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cam.CFrame.RightVector end
-			if Services.Input:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cam.CFrame.RightVector end
-			if Services.Input:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
-			if Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
+			local moveDir = Vector3.zero
+
+			if Services.Input:IsKeyDown(Enum.KeyCode.W) then
+				moveDir += cam.CFrame.LookVector
+			end
+			if Services.Input:IsKeyDown(Enum.KeyCode.S) then
+				moveDir -= cam.CFrame.LookVector
+			end
+			if Services.Input:IsKeyDown(Enum.KeyCode.A) then
+				moveDir -= cam.CFrame.RightVector
+			end
+			if Services.Input:IsKeyDown(Enum.KeyCode.D) then
+				moveDir += cam.CFrame.RightVector
+			end
+			if Services.Input:IsKeyDown(Enum.KeyCode.Space) then
+				moveDir += Vector3.new(0, 1, 0)
+			end
+			if Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) then
+				moveDir -= Vector3.new(0, 1, 0)
+			end
+
 			if moveDir.Magnitude > 0 then
 				moveDir = moveDir.Unit
 			end
+
 			bv.Velocity = moveDir * flySpeed
 			bg.CFrame = cam.CFrame
 		end
 	end
 
-	if autoFarmEnabled and hrp then
-		local now = os.clock()
-		local alive = farmTarget
-			and farmTarget.Parent
-			and farmTarget.Parent:FindFirstChildOfClass("Humanoid")
-			and farmTarget.Parent:FindFirstChildOfClass("Humanoid").Health > 0
-		if (not alive) or now >= nextFarmScan then
-			nextFarmScan = now + 0.25
-			farmTarget = findNearestMonster(hrp)
+	if autoFarmEnabled then
+		if not hum or not hrp then
+			setFarmStatus("Character not ready")
+			return
 		end
 
-		if farmTarget then
-			local pos = farmTarget.Position
-			local flat = Vector3.new(hrp.Position.X - pos.X, 0, hrp.Position.Z - pos.Z)
-			if flat.Magnitude < 0.5 then
-				flat = Vector3.new(0, 0, 1)
-			end
-			local stand = pos + flat.Unit * farmRange + Vector3.new(0, 3, 0)
-			hrp.CFrame = CFrame.lookAt(stand, pos)
+		local now = os.clock()
 
-			local bv = hrp:FindFirstChild("AetherFlyVel")
-			if bv then bv.Velocity = Vector3.zero end
+		if not isFarmTargetAlive() or now >= nextFarmScan then
+			nextFarmScan = now + 0.4
 
-			if now >= nextFarmAttack then
-				nextFarmAttack = now + 0.45
-				fireBasicAttack()
+			local model, root, targetHumanoid = findNearestMonster(hrp)
+			if model and root and targetHumanoid then
+				farmTarget = {
+					model = model,
+					root = root,
+					humanoid = targetHumanoid
+				}
+			else
+				farmTarget = nil
 			end
-			setFarmStatus("Farming " .. farmTarget.Parent.Name)
+		end
+
+		if isFarmTargetAlive() then
+			local targetPosition = farmTarget.root.Position
+			local offset = hrp.Position - targetPosition
+			local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+
+			if flatOffset.Magnitude < 0.1 then
+				flatOffset = Vector3.new(0, 0, 1)
+			end
+
+			local standPosition = targetPosition + flatOffset.Unit * farmRange
+
+			-- 순간 이동 대신 Humanoid 이동 명령을 사용합니다
+			if now >= nextFarmMove then
+				nextFarmMove = now + 0.35
+				hum:MoveTo(standPosition)
+			end
+
+			local distance = (hrp.Position - targetPosition).Magnitude
+			if distance <= farmRange + 2 then
+				local lookPosition = Vector3.new(targetPosition.X, hrp.Position.Y, targetPosition.Z)
+				hrp.CFrame = CFrame.lookAt(hrp.Position, lookPosition)
+
+				if now >= nextFarmAttack then
+					nextFarmAttack = now + farmAttackInterval
+					if not fireBasicAttack() then
+						setFarmStatus("UseBasic remote not found")
+						return
+					end
+				end
+
+				setFarmStatus("Farming: " .. farmTarget.model.Name)
+			else
+				setFarmStatus("Moving to: " .. farmTarget.model.Name)
+			end
 		else
-			setFarmStatus("No monster in range")
+			hum:MoveTo(hrp.Position)
+			setFarmStatus("No living NPC within " .. tostring(farmSearchRadius))
 		end
 	end
 end)

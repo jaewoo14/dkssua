@@ -470,29 +470,6 @@ local infJumpEnabled = false
 local clickTpEnabled = false
 local flyEnabled = false
 local flySpeed = 60
-local killAuraEnabled = false
-local killAuraRange = 18
-local killAuraInterval = 0.5
-local nextAuraScan = 0
-local nextAuraAttack = 0
-local auraTarget = nil
-
-local auraStatus = AddInfoCard(farmPage, "Kill Aura", "Off")
-
-AddToggleCard(farmPage, "Kill Aura", "범위 안의 가장 가까운 NPC를 자동 공격합니다", function(state)
-	killAuraEnabled = state
-	auraTarget = nil
-	nextAuraScan = 0
-	nextAuraAttack = 0
-	auraStatus.Text = state and "Searching..." or "Off"
-end)
-
-AddSliderCard(farmPage, "Kill Aura Range", 6, 300, 18, function(val)
-	killAuraRange = val
-	auraTarget = nil
-	nextAuraScan = 0
-end)
-
 AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
 	targetSpeed = val
 	speedModified = true
@@ -539,6 +516,118 @@ AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
 end)
 
 AddPlayerTPCard(playerPage)
+
+-- Player Tracker: 다른 플레이어를 표시하고 뒤쪽 위치를 시각화합니다.
+-- 캐릭터 이동이나 공격은 수행하지 않습니다.
+local trackerEnabled = false
+local trackerRange = 300
+local behindDistance = 6
+local nextTrackerScan = 0
+local trackerTarget = nil
+local trackerHighlight = nil
+local trackerBillboard = nil
+local behindMarker = nil
+local trackerStatus = AddInfoCard(playerPage, "Player Tracker", "Off")
+
+local function clearTrackerVisuals()
+	if trackerHighlight then trackerHighlight:Destroy(); trackerHighlight = nil end
+	if trackerBillboard then trackerBillboard:Destroy(); trackerBillboard = nil end
+	if behindMarker then behindMarker:Destroy(); behindMarker = nil end
+	trackerTarget = nil
+end
+
+local function getNearestPlayer()
+	local myChar = Client.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return nil, nil, nil end
+	local bestPlayer, bestCharacter, bestRoot = nil, nil, nil
+	local bestDistance = trackerRange
+	for _, player in ipairs(Services.Players:GetPlayers()) do
+		if player ~= Client then
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if root and humanoid and humanoid.Health > 0 then
+				local distance = (root.Position - myRoot.Position).Magnitude
+				if distance < bestDistance then
+					bestDistance = distance
+					bestPlayer, bestCharacter, bestRoot = player, character, root
+				end
+			end
+		end
+	end
+	return bestPlayer, bestCharacter, bestRoot, bestDistance
+end
+
+local function showTrackedPlayer(player, character, root, distance)
+	if trackerTarget ~= player then
+		clearTrackerVisuals()
+		trackerTarget = player
+		trackerHighlight = Instance.new("Highlight")
+		trackerHighlight.Name = "AetherPlayerTrackerHighlight"
+		trackerHighlight.FillColor = Color3.fromRGB(80, 170, 255)
+		trackerHighlight.OutlineColor = Color3.fromRGB(220, 240, 255)
+		trackerHighlight.FillTransparency = 0.7
+		trackerHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		trackerHighlight.Adornee = character
+		trackerHighlight.Parent = rootGui
+		trackerBillboard = Instance.new("BillboardGui")
+		trackerBillboard.Name = "AetherPlayerTrackerLabel"
+		trackerBillboard.Size = UDim2.fromOffset(180, 34)
+		trackerBillboard.StudsOffset = Vector3.new(0, 3, 0)
+		trackerBillboard.AlwaysOnTop = true
+		trackerBillboard.Adornee = root
+		trackerBillboard.Parent = rootGui
+		local label = Instance.new("TextLabel", trackerBillboard)
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = Color3.fromRGB(255, 255, 255)
+		label.TextStrokeTransparency = 0.25
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 13
+		label.Name = "TargetLabel"
+	end
+	if trackerHighlight then trackerHighlight.Adornee = character end
+	if trackerBillboard then
+		trackerBillboard.Adornee = root
+		local label = trackerBillboard:FindFirstChild("TargetLabel")
+		if label then label.Text = player.DisplayName .. "  |  " .. math.floor(distance) .. " studs" end
+	end
+	if not behindMarker or not behindMarker.Parent then
+		behindMarker = Instance.new("Part")
+		behindMarker.Name = "AetherBehindDistanceMarker"
+		behindMarker.Shape = Enum.PartType.Ball
+		behindMarker.Size = Vector3.new(0.8, 0.8, 0.8)
+		behindMarker.Anchored = true
+		behindMarker.CanCollide = false
+		behindMarker.CanTouch = false
+		behindMarker.CanQuery = false
+		behindMarker.Material = Enum.Material.Neon
+		behindMarker.Color = Color3.fromRGB(255, 190, 70)
+		behindMarker.Parent = workspace
+	end
+	behindMarker.Position = root.Position - root.CFrame.LookVector * behindDistance + Vector3.new(0, 0.5, 0)
+end
+
+AddToggleCard(playerPage, "Player Tracker", "가까운 플레이어를 표시하고 뒤쪽 기준점을 보여줍니다", function(state)
+	trackerEnabled = state
+	if not state then
+		clearTrackerVisuals()
+		trackerStatus.Text = "Off"
+	else
+		nextTrackerScan = 0
+		trackerStatus.Text = "Searching..."
+	end
+end)
+
+AddSliderCard(playerPage, "Tracker Range", 20, 1000, 300, function(val)
+	trackerRange = val
+	nextTrackerScan = 0
+end)
+
+AddSliderCard(playerPage, "Behind Marker Distance", 2, 30, 6, function(val)
+	behindDistance = val
+end)
 
 local autoFarmEnabled = false
 local farmRange = 8
@@ -658,6 +747,7 @@ local mainLoop
 mainLoop = Services.Run.Heartbeat:Connect(function()
 	if not rootGui or not rootGui.Parent then
 		mainLoop:Disconnect()
+		clearTrackerVisuals()
 
 		local char = Client.Character
 		if char then
@@ -723,67 +813,25 @@ mainLoop = Services.Run.Heartbeat:Connect(function()
 		end
 	end
 
-	-- Kill Aura: 현재 위치를 유지하며 가까운 NPC만 기본 공격합니다.
-	-- Auto Farm과 동시에 켜졌을 때 중복 공격하지 않도록 Auto Farm을 우선합니다.
-	if killAuraEnabled and not autoFarmEnabled then
-		if not hum or not hrp then
-			auraStatus.Text = "Character not ready"
-			auraTarget = nil
-		else
-			local now = os.clock()
-
-			if not auraTarget
-				or not auraTarget.model
-				or not auraTarget.model.Parent
-				or not auraTarget.humanoid
-				or not auraTarget.humanoid.Parent
-				or auraTarget.humanoid.Health <= 0
-				or not auraTarget.root
-				or not auraTarget.root.Parent
-				or now >= nextAuraScan then
-
-				nextAuraScan = now + 0.25
-				local model, targetRoot, targetHumanoid = findNearestMonster(hrp, killAuraRange)
-
-				if model and targetRoot and targetHumanoid then
-					auraTarget = {
-						model = model,
-						root = targetRoot,
-						humanoid = targetHumanoid
-					}
-				else
-					auraTarget = nil
-				end
-			end
-
-			if auraTarget then
-				local targetPosition = auraTarget.root.Position
-				local distance = (hrp.Position - targetPosition).Magnitude
-
-				if distance <= killAuraRange then
-					local lookPosition = Vector3.new(targetPosition.X, hrp.Position.Y, targetPosition.Z)
-					hrp.CFrame = CFrame.lookAt(hrp.Position, lookPosition)
-
-					if now >= nextAuraAttack then
-						nextAuraAttack = now + killAuraInterval
-						if not fireBasicAttack() then
-							auraStatus.Text = "UseBasic remote not found"
-						end
-					end
-
-					auraStatus.Text = "Attacking: " .. auraTarget.model.Name
-				else
-					auraTarget = nil
-					auraStatus.Text = "Searching..."
-				end
+	if trackerEnabled then
+		local now = os.clock()
+		if now >= nextTrackerScan then
+			nextTrackerScan = now + 0.25
+			local player, character, targetRoot, distance = getNearestPlayer()
+			if player and character and targetRoot then
+				showTrackedPlayer(player, character, targetRoot, distance)
+				trackerStatus.Text = "Tracking: " .. player.DisplayName
 			else
-				auraStatus.Text = "No NPC in range"
+				clearTrackerVisuals()
+				trackerStatus.Text = "No player in range"
 			end
 		end
-	elseif killAuraEnabled and autoFarmEnabled then
-		auraStatus.Text = "Pause Auto Farm to use Kill Aura"
-	elseif not killAuraEnabled and auraStatus.Text ~= "Off" then
-		auraStatus.Text = "Off"
+		if trackerTarget and trackerTarget.Character then
+			local targetRoot = trackerTarget.Character:FindFirstChild("HumanoidRootPart")
+			if targetRoot and behindMarker then
+				behindMarker.Position = targetRoot.Position - targetRoot.CFrame.LookVector * behindDistance + Vector3.new(0, 0.5, 0)
+			end
+		end
 	end
 
 	if autoFarmEnabled then

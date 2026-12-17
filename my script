@@ -472,8 +472,6 @@ local infJumpEnabled = false
 local clickTpEnabled = false
 local flyEnabled = false
 local flySpeed = 60
-local flyToggleKey = Enum.KeyCode.F
-local isBindingFlyKey = false
 AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
 	targetSpeed = val
 	speedModified = true
@@ -490,17 +488,13 @@ AddToggleCard(playerPage, "Click TP (Ctrl + Click)", "Ctrl 키를 누른 채 마
 	clickTpEnabled = state
 end)
 
-local function setFlyEnabled(state)
+AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
 	flyEnabled = state
 	local char = Client.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if state and hum and hrp then
 		hum.PlatformStand = true
-		local oldGyro = hrp:FindFirstChild("AetherFlyGyro")
-		local oldVelocity = hrp:FindFirstChild("AetherFlyVel")
-		if oldGyro then oldGyro:Destroy() end
-		if oldVelocity then oldVelocity:Destroy() end
 		local bg = Instance.new("BodyGyro", hrp)
 		bg.Name = "AetherFlyGyro"
 		bg.P = 9e4
@@ -517,50 +511,6 @@ local function setFlyEnabled(state)
 			if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
 		end
 	end
-end
-
-AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", setFlyEnabled)
-
-local flyBindCard = Instance.new("Frame", playerPage)
-flyBindCard.Size = UDim2.new(1, 0, 0, 62)
-flyBindCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-flyBindCard.BackgroundTransparency = 0.25
-Instance.new("UICorner", flyBindCard).CornerRadius = UDim.new(0, 8)
-
-local flyBindTitle = Instance.new("TextLabel", flyBindCard)
-flyBindTitle.Size = UDim2.new(1, -120, 0, 20)
-flyBindTitle.Position = UDim2.new(0, 14, 0, 10)
-flyBindTitle.BackgroundTransparency = 1
-flyBindTitle.Text = "Fly Toggle Key"
-flyBindTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
-flyBindTitle.Font = Enum.Font.GothamBold
-flyBindTitle.TextSize = 14
-flyBindTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-local flyBindDesc = Instance.new("TextLabel", flyBindCard)
-flyBindDesc.Size = UDim2.new(1, -120, 0, 18)
-flyBindDesc.Position = UDim2.new(0, 14, 0, 32)
-flyBindDesc.BackgroundTransparency = 1
-flyBindDesc.Text = "원하는 키를 지정해 Fly를 켜고 끕니다"
-flyBindDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
-flyBindDesc.Font = Enum.Font.Gotham
-flyBindDesc.TextSize = 12
-flyBindDesc.TextXAlignment = Enum.TextXAlignment.Left
-
-local flyBindButton = Instance.new("TextButton", flyBindCard)
-flyBindButton.Size = UDim2.new(0, 95, 0, 30)
-flyBindButton.Position = UDim2.new(1, -108, 0.5, -15)
-flyBindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-flyBindButton.Text = flyToggleKey.Name
-flyBindButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-flyBindButton.Font = Enum.Font.GothamBold
-flyBindButton.TextSize = 12
-Instance.new("UICorner", flyBindButton).CornerRadius = UDim.new(0, 6)
-
-flyBindButton.MouseButton1Click:Connect(function()
-	isBindingFlyKey = true
-	flyBindButton.Text = "키 입력 대기..."
-	flyBindButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
 end)
 
 AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
@@ -792,18 +742,6 @@ Mouse.Button1Down:Connect(function()
 end)
 
 Services.Input.InputBegan:Connect(function(input, gp)
-	if isBindingFlyKey then
-		if input.UserInputType == Enum.UserInputType.Keyboard then
-			flyToggleKey = input.KeyCode
-			isBindingFlyKey = false
-			flyBindButton.Text = flyToggleKey.Name
-			flyBindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-		end
-		return
-	end
-	if not gp and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == flyToggleKey then
-		setFlyEnabled(not flyEnabled)
-	end
 	if isBindingKey then
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			toggleKey = input.KeyCode

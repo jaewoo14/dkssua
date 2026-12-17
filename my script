@@ -459,7 +459,9 @@ end
 
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
-local farmPage = CreateTab("Auto Farm", "⚔")
+local ragePage = CreateTab("Rage", "⚔")
+
+local rageInfo = AddInfoCard(ragePage, "Rage Tools", "Player visual tracking only - no auto movement or attacks")
 
 local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
 local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
@@ -470,6 +472,8 @@ local infJumpEnabled = false
 local clickTpEnabled = false
 local flyEnabled = false
 local flySpeed = 60
+local flyToggleKey = Enum.KeyCode.F
+local isBindingFlyKey = false
 AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
 	targetSpeed = val
 	speedModified = true
@@ -486,13 +490,17 @@ AddToggleCard(playerPage, "Click TP (Ctrl + Click)", "Ctrl 키를 누른 채 마
 	clickTpEnabled = state
 end)
 
-AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
+local function setFlyEnabled(state)
 	flyEnabled = state
 	local char = Client.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if state and hum and hrp then
 		hum.PlatformStand = true
+		local oldGyro = hrp:FindFirstChild("AetherFlyGyro")
+		local oldVelocity = hrp:FindFirstChild("AetherFlyVel")
+		if oldGyro then oldGyro:Destroy() end
+		if oldVelocity then oldVelocity:Destroy() end
 		local bg = Instance.new("BodyGyro", hrp)
 		bg.Name = "AetherFlyGyro"
 		bg.P = 9e4
@@ -509,6 +517,50 @@ AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비�
 			if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
 		end
 	end
+end
+
+AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", setFlyEnabled)
+
+local flyBindCard = Instance.new("Frame", playerPage)
+flyBindCard.Size = UDim2.new(1, 0, 0, 62)
+flyBindCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+flyBindCard.BackgroundTransparency = 0.25
+Instance.new("UICorner", flyBindCard).CornerRadius = UDim.new(0, 8)
+
+local flyBindTitle = Instance.new("TextLabel", flyBindCard)
+flyBindTitle.Size = UDim2.new(1, -120, 0, 20)
+flyBindTitle.Position = UDim2.new(0, 14, 0, 10)
+flyBindTitle.BackgroundTransparency = 1
+flyBindTitle.Text = "Fly Toggle Key"
+flyBindTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
+flyBindTitle.Font = Enum.Font.GothamBold
+flyBindTitle.TextSize = 14
+flyBindTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local flyBindDesc = Instance.new("TextLabel", flyBindCard)
+flyBindDesc.Size = UDim2.new(1, -120, 0, 18)
+flyBindDesc.Position = UDim2.new(0, 14, 0, 32)
+flyBindDesc.BackgroundTransparency = 1
+flyBindDesc.Text = "원하는 키를 지정해 Fly를 켜고 끕니다"
+flyBindDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
+flyBindDesc.Font = Enum.Font.Gotham
+flyBindDesc.TextSize = 12
+flyBindDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+local flyBindButton = Instance.new("TextButton", flyBindCard)
+flyBindButton.Size = UDim2.new(0, 95, 0, 30)
+flyBindButton.Position = UDim2.new(1, -108, 0.5, -15)
+flyBindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+flyBindButton.Text = flyToggleKey.Name
+flyBindButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+flyBindButton.Font = Enum.Font.GothamBold
+flyBindButton.TextSize = 12
+Instance.new("UICorner", flyBindButton).CornerRadius = UDim.new(0, 6)
+
+flyBindButton.MouseButton1Click:Connect(function()
+	isBindingFlyKey = true
+	flyBindButton.Text = "키 입력 대기..."
+	flyBindButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
 end)
 
 AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
@@ -527,7 +579,7 @@ local trackerTarget = nil
 local trackerHighlight = nil
 local trackerBillboard = nil
 local behindMarker = nil
-local trackerStatus = AddInfoCard(playerPage, "Player Tracker", "Off")
+local trackerStatus = AddInfoCard(ragePage, "Player Tracker", "Off")
 
 local function clearTrackerVisuals()
 	if trackerHighlight then trackerHighlight:Destroy(); trackerHighlight = nil end
@@ -609,7 +661,7 @@ local function showTrackedPlayer(player, character, root, distance)
 	behindMarker.Position = root.Position - root.CFrame.LookVector * behindDistance + Vector3.new(0, 0.5, 0)
 end
 
-AddToggleCard(playerPage, "Player Tracker", "가까운 플레이어를 표시하고 뒤쪽 기준점을 보여줍니다", function(state)
+AddToggleCard(ragePage, "Player Tracker", "가까운 플레이어를 표시하고 뒤쪽 기준점을 보여줍니다", function(state)
 	trackerEnabled = state
 	if not state then
 		clearTrackerVisuals()
@@ -620,128 +672,14 @@ AddToggleCard(playerPage, "Player Tracker", "가까운 플레이어를 표시하
 	end
 end)
 
-AddSliderCard(playerPage, "Tracker Range", 20, 1000, 300, function(val)
+AddSliderCard(ragePage, "Tracker Range", 20, 1000, 300, function(val)
 	trackerRange = val
 	nextTrackerScan = 0
 end)
 
-AddSliderCard(playerPage, "Behind Marker Distance", 2, 30, 6, function(val)
+AddSliderCard(ragePage, "Behind Marker Distance", 2, 30, 6, function(val)
 	behindDistance = val
 end)
-
-local autoFarmEnabled = false
-local farmRange = 8
-local farmSearchRadius = 300
-local nextFarmScan = 0
-local nextFarmMove = 0
-local nextFarmAttack = 0
-local farmTarget = nil
-local farmAttackInterval = 0.45
-
-local farmStatus = AddInfoCard(farmPage, "Auto Farm", "Off")
-
-AddToggleCard(farmPage, "Auto Farm", "Find the nearest living NPC and use basic attack", function(state)
-	autoFarmEnabled = state
-	farmTarget = nil
-	nextFarmScan = 0
-	nextFarmMove = 0
-	nextFarmAttack = 0
-	farmStatus.Text = state and "Searching..." or "Off"
-
-	local char = Client.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not state and hum then
-		hum:MoveTo(char:GetPivot().Position)
-	end
-end)
-
-AddSliderCard(farmPage, "Farm Range", 4, 30, 8, function(val)
-	farmRange = val
-end)
-
-local function getMonsterParts(humanoid)
-	if not humanoid or not humanoid:IsA("Humanoid") or humanoid.Health <= 0 then
-		return nil, nil
-	end
-
-	local model = humanoid.Parent
-	if not model or not model:IsA("Model") or model == Client.Character then
-		return nil, nil
-	end
-
-	if Services.Players:GetPlayerFromCharacter(model) then
-		return nil, nil
-	end
-
-	local root = model:FindFirstChild("HumanoidRootPart")
-		or model:FindFirstChild("UpperTorso")
-		or model:FindFirstChild("Torso")
-
-	if not root or not root:IsA("BasePart") then
-		return nil, nil
-	end
-
-	return model, root
-end
-
-local function findNearestMonster(origin, maxDistance)
-	local bestModel = nil
-	local bestRoot = nil
-	local bestHumanoid = nil
-	local bestDist = maxDistance or farmSearchRadius
-
-	for _, object in ipairs(workspace:GetDescendants()) do
-		if object:IsA("Humanoid") then
-			local model, root = getMonsterParts(object)
-			if model and root then
-				local dist = (root.Position - origin.Position).Magnitude
-				if dist < bestDist then
-					bestDist = dist
-					bestModel = model
-					bestRoot = root
-					bestHumanoid = object
-				end
-			end
-		end
-	end
-
-	return bestModel, bestRoot, bestHumanoid
-end
-
-local function fireBasicAttack()
-	local replicatedStorage = game:GetService("ReplicatedStorage")
-	local folder = replicatedStorage:FindFirstChild("Remotes")
-	local remote = folder and folder:FindFirstChild("UseBasic")
-
-	if remote and remote:IsA("RemoteEvent") then
-		remote:FireServer()
-		return true
-	end
-
-	return false
-end
-
-local function setFarmStatus(statusText)
-	if farmStatus and farmStatus.Parent and farmStatus.Text ~= statusText then
-		farmStatus.Text = statusText
-	end
-end
-
-local function isFarmTargetAlive()
-	if not farmTarget or not farmTarget.model or not farmTarget.model.Parent then
-		return false
-	end
-
-	if not farmTarget.humanoid or not farmTarget.humanoid.Parent or farmTarget.humanoid.Health <= 0 then
-		return false
-	end
-
-	if not farmTarget.root or not farmTarget.root.Parent then
-		return false
-	end
-
-	return true
-end
 
 local mainLoop
 mainLoop = Services.Run.Heartbeat:Connect(function()
@@ -777,7 +715,7 @@ mainLoop = Services.Run.Heartbeat:Connect(function()
 		hum.WalkSpeed = targetSpeed
 	end
 
-	if flyEnabled and hrp and hum and not autoFarmEnabled then
+	if flyEnabled and hrp and hum then
 		local bg = hrp:FindFirstChild("AetherFlyGyro")
 		local bv = hrp:FindFirstChild("AetherFlyVel")
 
@@ -834,68 +772,6 @@ mainLoop = Services.Run.Heartbeat:Connect(function()
 		end
 	end
 
-	if autoFarmEnabled then
-		if not hum or not hrp then
-			setFarmStatus("Character not ready")
-			return
-		end
-
-		local now = os.clock()
-
-		if not isFarmTargetAlive() or now >= nextFarmScan then
-			nextFarmScan = now + 0.4
-
-			local model, root, targetHumanoid = findNearestMonster(hrp)
-			if model and root and targetHumanoid then
-				farmTarget = {
-					model = model,
-					root = root,
-					humanoid = targetHumanoid
-				}
-			else
-				farmTarget = nil
-			end
-		end
-
-		if isFarmTargetAlive() then
-			local targetPosition = farmTarget.root.Position
-			local offset = hrp.Position - targetPosition
-			local flatOffset = Vector3.new(offset.X, 0, offset.Z)
-
-			if flatOffset.Magnitude < 0.1 then
-				flatOffset = Vector3.new(0, 0, 1)
-			end
-
-			local standPosition = targetPosition + flatOffset.Unit * farmRange
-
-			-- 순간 이동 대신 Humanoid 이동 명령을 사용합니다
-			if now >= nextFarmMove then
-				nextFarmMove = now + 0.35
-				hum:MoveTo(standPosition)
-			end
-
-			local distance = (hrp.Position - targetPosition).Magnitude
-			if distance <= farmRange + 2 then
-				local lookPosition = Vector3.new(targetPosition.X, hrp.Position.Y, targetPosition.Z)
-				hrp.CFrame = CFrame.lookAt(hrp.Position, lookPosition)
-
-				if now >= nextFarmAttack then
-					nextFarmAttack = now + farmAttackInterval
-					if not fireBasicAttack() then
-						setFarmStatus("UseBasic remote not found")
-						return
-					end
-				end
-
-				setFarmStatus("Farming: " .. farmTarget.model.Name)
-			else
-				setFarmStatus("Moving to: " .. farmTarget.model.Name)
-			end
-		else
-			hum:MoveTo(hrp.Position)
-			setFarmStatus("No living NPC within " .. tostring(farmSearchRadius))
-		end
-	end
 end)
 
 Services.Input.JumpRequest:Connect(function()
@@ -916,6 +792,18 @@ Mouse.Button1Down:Connect(function()
 end)
 
 Services.Input.InputBegan:Connect(function(input, gp)
+	if isBindingFlyKey then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			flyToggleKey = input.KeyCode
+			isBindingFlyKey = false
+			flyBindButton.Text = flyToggleKey.Name
+			flyBindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+		end
+		return
+	end
+	if not gp and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == flyToggleKey then
+		setFlyEnabled(not flyEnabled)
+	end
 	if isBindingKey then
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			toggleKey = input.KeyCode

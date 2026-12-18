@@ -11,6 +11,8 @@ local toggleKey = Enum.KeyCode.RightShift
 local isBindingKey = false
 local flyToggleKey = Enum.KeyCode.F
 local isBindingFlyKey = false
+local aimToggleKey = Enum.KeyCode.G
+local isBindingAimKey = false
 
 local function Tween(obj, props, dur)
 	local anim = Services.Tween:Create(obj, TweenInfo.new(dur or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props)
@@ -461,10 +463,8 @@ end
 
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
-local ragePage = CreateTab("Rage", "⚔")
 local aimPage = CreateTab("Aim Training", "◎")
 
-local rageInfo = AddInfoCard(ragePage, "Rage Tools", "Player visual tracking only - no auto movement or attacks")
 
 local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
 local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
@@ -626,125 +626,101 @@ AddInfoCard(
 )
 
 
+-- Aim overlay keybind: 이 키로 FOV 표시를 켜고 끕니다.
+local aimKeyCard = Instance.new("Frame", aimPage)
+aimKeyCard.Size = UDim2.new(1, 0, 0, 62)
+aimKeyCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+aimKeyCard.BackgroundTransparency = 0.25
+Instance.new("UICorner", aimKeyCard).CornerRadius = UDim.new(0, 8)
+
+local aimKeyTitle = Instance.new("TextLabel", aimKeyCard)
+aimKeyTitle.Size = UDim2.new(1, -120, 0, 20)
+aimKeyTitle.Position = UDim2.new(0, 14, 0, 10)
+aimKeyTitle.BackgroundTransparency = 1
+aimKeyTitle.Text = "Aim Overlay Toggle Key"
+aimKeyTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
+aimKeyTitle.Font = Enum.Font.GothamBold
+aimKeyTitle.TextSize = 14
+aimKeyTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local aimKeyDesc = Instance.new("TextLabel", aimKeyCard)
+aimKeyDesc.Size = UDim2.new(1, -120, 0, 18)
+aimKeyDesc.Position = UDim2.new(0, 14, 0, 32)
+aimKeyDesc.BackgroundTransparency = 1
+aimKeyDesc.Text = "지정한 키로 FOV 원을 켜고 끕니다"
+aimKeyDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
+aimKeyDesc.Font = Enum.Font.Gotham
+aimKeyDesc.TextSize = 12
+aimKeyDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+local aimKeyButton = Instance.new("TextButton", aimKeyCard)
+aimKeyButton.Size = UDim2.new(0, 95, 0, 30)
+aimKeyButton.Position = UDim2.new(1, -108, 0.5, -15)
+aimKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+aimKeyButton.Text = aimToggleKey.Name
+aimKeyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+aimKeyButton.Font = Enum.Font.GothamBold
+aimKeyButton.TextSize = 12
+Instance.new("UICorner", aimKeyButton).CornerRadius = UDim.new(0, 6)
+
+aimKeyButton.MouseButton1Click:Connect(function()
+    isBindingAimKey = true
+    aimKeyButton.Text = "키 입력 대기..."
+    aimKeyButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
+end)
+
+-- 미리 정한 색상 중에서 FOV 원 색상을 선택합니다.
+local aimColors = {
+    {name = "Blue", color = Color3.fromRGB(90, 190, 255)},
+    {name = "Red", color = Color3.fromRGB(255, 90, 90)},
+    {name = "Green", color = Color3.fromRGB(90, 230, 140)},
+    {name = "Purple", color = Color3.fromRGB(185, 110, 255)},
+    {name = "Yellow", color = Color3.fromRGB(255, 220, 90)},
+    {name = "White", color = Color3.fromRGB(245, 245, 245)}
+}
+local aimColorIndex = 1
+
+local aimColorCard = Instance.new("Frame", aimPage)
+aimColorCard.Size = UDim2.new(1, 0, 0, 62)
+aimColorCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+aimColorCard.BackgroundTransparency = 0.25
+Instance.new("UICorner", aimColorCard).CornerRadius = UDim.new(0, 8)
+
+local aimColorTitle = Instance.new("TextLabel", aimColorCard)
+aimColorTitle.Size = UDim2.new(1, -120, 0, 20)
+aimColorTitle.Position = UDim2.new(0, 14, 0, 10)
+aimColorTitle.BackgroundTransparency = 1
+aimColorTitle.Text = "FOV Circle Color"
+aimColorTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
+aimColorTitle.Font = Enum.Font.GothamBold
+aimColorTitle.TextSize = 14
+aimColorTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local aimColorButton = Instance.new("TextButton", aimColorCard)
+aimColorButton.Size = UDim2.new(0, 95, 0, 30)
+aimColorButton.Position = UDim2.new(1, -108, 0.5, -15)
+aimColorButton.BackgroundColor3 = aimColors[aimColorIndex].color
+aimColorButton.Text = aimColors[aimColorIndex].name
+aimColorButton.TextColor3 = Color3.fromRGB(20, 20, 24)
+aimColorButton.Font = Enum.Font.GothamBold
+aimColorButton.TextSize = 12
+Instance.new("UICorner", aimColorButton).CornerRadius = UDim.new(0, 6)
+
+aimColorButton.MouseButton1Click:Connect(function()
+    aimColorIndex = (aimColorIndex % #aimColors) + 1
+    local selected = aimColors[aimColorIndex]
+    aimFovStroke.Color = selected.color
+    aimColorButton.BackgroundColor3 = selected.color
+    aimColorButton.Text = selected.name
+end)
+
+
 AddPlayerTPCard(playerPage)
-
--- Player Tracker: 다른 플레이어를 표시하고 뒤쪽 위치를 시각화합니다.
--- 캐릭터 이동이나 공격은 수행하지 않습니다.
-local trackerEnabled = false
-local trackerRange = 300
-local behindDistance = 6
-local nextTrackerScan = 0
-local trackerTarget = nil
-local trackerHighlight = nil
-local trackerBillboard = nil
-local behindMarker = nil
-local trackerStatus = AddInfoCard(ragePage, "Player Tracker", "Off")
-
-local function clearTrackerVisuals()
-	if trackerHighlight then trackerHighlight:Destroy(); trackerHighlight = nil end
-	if trackerBillboard then trackerBillboard:Destroy(); trackerBillboard = nil end
-	if behindMarker then behindMarker:Destroy(); behindMarker = nil end
-	trackerTarget = nil
-end
-
-local function getNearestPlayer()
-	local myChar = Client.Character
-	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	if not myRoot then return nil, nil, nil end
-	local bestPlayer, bestCharacter, bestRoot = nil, nil, nil
-	local bestDistance = trackerRange
-	for _, player in ipairs(Services.Players:GetPlayers()) do
-		if player ~= Client then
-			local character = player.Character
-			local root = character and character:FindFirstChild("HumanoidRootPart")
-			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			if root and humanoid and humanoid.Health > 0 then
-				local distance = (root.Position - myRoot.Position).Magnitude
-				if distance < bestDistance then
-					bestDistance = distance
-					bestPlayer, bestCharacter, bestRoot = player, character, root
-				end
-			end
-		end
-	end
-	return bestPlayer, bestCharacter, bestRoot, bestDistance
-end
-
-local function showTrackedPlayer(player, character, root, distance)
-	if trackerTarget ~= player then
-		clearTrackerVisuals()
-		trackerTarget = player
-		trackerHighlight = Instance.new("Highlight")
-		trackerHighlight.Name = "AetherPlayerTrackerHighlight"
-		trackerHighlight.FillColor = Color3.fromRGB(80, 170, 255)
-		trackerHighlight.OutlineColor = Color3.fromRGB(220, 240, 255)
-		trackerHighlight.FillTransparency = 0.7
-		trackerHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		trackerHighlight.Adornee = character
-		trackerHighlight.Parent = rootGui
-		trackerBillboard = Instance.new("BillboardGui")
-		trackerBillboard.Name = "AetherPlayerTrackerLabel"
-		trackerBillboard.Size = UDim2.fromOffset(180, 34)
-		trackerBillboard.StudsOffset = Vector3.new(0, 3, 0)
-		trackerBillboard.AlwaysOnTop = true
-		trackerBillboard.Adornee = root
-		trackerBillboard.Parent = rootGui
-		local label = Instance.new("TextLabel", trackerBillboard)
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.TextColor3 = Color3.fromRGB(255, 255, 255)
-		label.TextStrokeTransparency = 0.25
-		label.Font = Enum.Font.GothamBold
-		label.TextSize = 13
-		label.Name = "TargetLabel"
-	end
-	if trackerHighlight then trackerHighlight.Adornee = character end
-	if trackerBillboard then
-		trackerBillboard.Adornee = root
-		local label = trackerBillboard:FindFirstChild("TargetLabel")
-		if label then label.Text = player.DisplayName .. "  |  " .. math.floor(distance) .. " studs" end
-	end
-	if not behindMarker or not behindMarker.Parent then
-		behindMarker = Instance.new("Part")
-		behindMarker.Name = "AetherBehindDistanceMarker"
-		behindMarker.Shape = Enum.PartType.Ball
-		behindMarker.Size = Vector3.new(0.8, 0.8, 0.8)
-		behindMarker.Anchored = true
-		behindMarker.CanCollide = false
-		behindMarker.CanTouch = false
-		behindMarker.CanQuery = false
-		behindMarker.Material = Enum.Material.Neon
-		behindMarker.Color = Color3.fromRGB(255, 190, 70)
-		behindMarker.Parent = workspace
-	end
-	behindMarker.Position = root.Position - root.CFrame.LookVector * behindDistance + Vector3.new(0, 0.5, 0)
-end
-
-AddToggleCard(ragePage, "Player Tracker", "가까운 플레이어를 표시하고 뒤쪽 기준점을 보여줍니다", function(state)
-	trackerEnabled = state
-	if not state then
-		clearTrackerVisuals()
-		trackerStatus.Text = "Off"
-	else
-		nextTrackerScan = 0
-		trackerStatus.Text = "Searching..."
-	end
-end)
-
-AddSliderCard(ragePage, "Tracker Range", 20, 1000, 300, function(val)
-	trackerRange = val
-	nextTrackerScan = 0
-end)
-
-AddSliderCard(ragePage, "Behind Marker Distance", 2, 30, 6, function(val)
-	behindDistance = val
-end)
 
 local mainLoop
 mainLoop = Services.Run.Heartbeat:Connect(function()
 	if not rootGui or not rootGui.Parent then
 		mainLoop:Disconnect()
-		clearTrackerVisuals()
 
 		local char = Client.Character
 		if char then
@@ -810,26 +786,6 @@ mainLoop = Services.Run.Heartbeat:Connect(function()
 		end
 	end
 
-	if trackerEnabled then
-		local now = os.clock()
-		if now >= nextTrackerScan then
-			nextTrackerScan = now + 0.25
-			local player, character, targetRoot, distance = getNearestPlayer()
-			if player and character and targetRoot then
-				showTrackedPlayer(player, character, targetRoot, distance)
-				trackerStatus.Text = "Tracking: " .. player.DisplayName
-			else
-				clearTrackerVisuals()
-				trackerStatus.Text = "No player in range"
-			end
-		end
-		if trackerTarget and trackerTarget.Character then
-			local targetRoot = trackerTarget.Character:FindFirstChild("HumanoidRootPart")
-			if targetRoot and behindMarker then
-				behindMarker.Position = targetRoot.Position - targetRoot.CFrame.LookVector * behindDistance + Vector3.new(0, 0.5, 0)
-			end
-		end
-	end
 
 end)
 
@@ -851,6 +807,15 @@ Mouse.Button1Down:Connect(function()
 end)
 
 Services.Input.InputBegan:Connect(function(input, gp)
+	if isBindingAimKey then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			aimToggleKey = input.KeyCode
+			isBindingAimKey = false
+			aimKeyButton.Text = aimToggleKey.Name
+			aimKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+		end
+		return
+	end
 	if isBindingFlyKey then
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			flyToggleKey = input.KeyCode
@@ -874,6 +839,9 @@ Services.Input.InputBegan:Connect(function(input, gp)
 		mainFrame.Visible = not mainFrame.Visible
 	elseif not gp and input.KeyCode == flyToggleKey and rootGui.Parent then
 		setFlyEnabled(not flyEnabled)
+	elseif not gp and input.KeyCode == aimToggleKey and rootGui.Parent then
+		aimFovVisible = not aimFovVisible
+		aimFovCircle.Visible = aimFovVisible
 	end
 end)
 

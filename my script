@@ -462,6 +462,7 @@ end
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
 local ragePage = CreateTab("Rage", "⚔")
+local aimPage = CreateTab("Aim Training", "◎")
 
 local rageInfo = AddInfoCard(ragePage, "Rage Tools", "Player visual tracking only - no auto movement or attacks")
 
@@ -572,6 +573,58 @@ end)
 AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
 	flySpeed = val
 end)
+
+-- Aim Training: 화면 중앙의 연습용 FOV 표시만 담당합니다.
+-- 다른 플레이어를 자동으로 조준하거나 공격하지 않습니다.
+local aimFovSize = 180
+local aimFovVisible = false
+local aimFovCircle = Instance.new("Frame")
+aimFovCircle.Name = "AimTrainingFOV"
+aimFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+aimFovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+aimFovCircle.Size = UDim2.fromOffset(aimFovSize * 2, aimFovSize * 2)
+aimFovCircle.BackgroundTransparency = 1
+aimFovCircle.BorderSizePixel = 0
+aimFovCircle.Visible = false
+aimFovCircle.ZIndex = 20
+aimFovCircle.Parent = rootGui
+
+local aimFovCorner = Instance.new("UICorner")
+aimFovCorner.CornerRadius = UDim.new(1, 0)
+aimFovCorner.Parent = aimFovCircle
+
+local aimFovStroke = Instance.new("UIStroke")
+aimFovStroke.Color = Color3.fromRGB(90, 190, 255)
+aimFovStroke.Thickness = 2
+aimFovStroke.Transparency = 0.12
+aimFovStroke.Parent = aimFovCircle
+
+local aimFovInfo = AddInfoCard(
+    aimPage,
+    "Aim Training Overlay",
+    "화면 중앙에 연습용 FOV 원을 표시합니다"
+)
+
+AddToggleCard(aimPage, "Show FOV Circle", "연습 범위를 화면에 표시합니다", function(state)
+    aimFovVisible = state
+    aimFovCircle.Visible = state
+end)
+
+AddSliderCard(aimPage, "FOV Radius", 50, 500, 180, function(value)
+    aimFovSize = value
+    aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
+end)
+
+AddSliderCard(aimPage, "FOV Thickness", 1, 6, 2, function(value)
+    aimFovStroke.Thickness = value
+end)
+
+AddInfoCard(
+    aimPage,
+    "Targeting",
+    "플레이어 자동 조준 및 자동 발사는 포함하지 않습니다"
+)
+
 
 AddPlayerTPCard(playerPage)
 

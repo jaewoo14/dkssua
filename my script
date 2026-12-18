@@ -9,6 +9,8 @@ local Client = Services.Players.LocalPlayer
 local Mouse = Client:GetMouse()
 local toggleKey = Enum.KeyCode.RightShift
 local isBindingKey = false
+local flyToggleKey = Enum.KeyCode.F
+local isBindingFlyKey = false
 
 local function Tween(obj, props, dur)
 	local anim = Services.Tween:Create(obj, TweenInfo.new(dur or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props)
@@ -488,13 +490,18 @@ AddToggleCard(playerPage, "Click TP (Ctrl + Click)", "Ctrl 키를 누른 채 마
 	clickTpEnabled = state
 end)
 
-AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
+local function setFlyEnabled(state)
 	flyEnabled = state
 	local char = Client.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if state and hum and hrp then
 		hum.PlatformStand = true
+		local oldGyro = hrp:FindFirstChild("AetherFlyGyro")
+		local oldVelocity = hrp:FindFirstChild("AetherFlyVel")
+		if oldGyro then oldGyro:Destroy() end
+		if oldVelocity then oldVelocity:Destroy() end
+
 		local bg = Instance.new("BodyGyro", hrp)
 		bg.Name = "AetherFlyGyro"
 		bg.P = 9e4
@@ -511,7 +518,55 @@ AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비�
 			if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
 		end
 	end
+end
+
+local flyKeyCard = Instance.new("Frame", playerPage)
+flyKeyCard.Size = UDim2.new(1, 0, 0, 62)
+flyKeyCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+flyKeyCard.BackgroundTransparency = 0.25
+Instance.new("UICorner", flyKeyCard).CornerRadius = UDim.new(0, 8)
+
+local flyKeyTitle = Instance.new("TextLabel", flyKeyCard)
+flyKeyTitle.Size = UDim2.new(1, -120, 0, 20)
+flyKeyTitle.Position = UDim2.new(0, 14, 0, 10)
+flyKeyTitle.BackgroundTransparency = 1
+flyKeyTitle.Text = "Fly Toggle Key"
+flyKeyTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
+flyKeyTitle.Font = Enum.Font.GothamBold
+flyKeyTitle.TextSize = 14
+flyKeyTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local flyKeyDesc = Instance.new("TextLabel", flyKeyCard)
+flyKeyDesc.Size = UDim2.new(1, -120, 0, 18)
+flyKeyDesc.Position = UDim2.new(0, 14, 0, 32)
+flyKeyDesc.BackgroundTransparency = 1
+flyKeyDesc.Text = "원하는 키를 지정해 비행을 켜고 끕니다"
+flyKeyDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
+flyKeyDesc.Font = Enum.Font.Gotham
+flyKeyDesc.TextSize = 12
+flyKeyDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+local flyKeyButton = Instance.new("TextButton", flyKeyCard)
+flyKeyButton.Size = UDim2.new(0, 95, 0, 30)
+flyKeyButton.Position = UDim2.new(1, -108, 0.5, -15)
+flyKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+flyKeyButton.Text = flyToggleKey.Name
+flyKeyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+flyKeyButton.Font = Enum.Font.GothamBold
+flyKeyButton.TextSize = 12
+Instance.new("UICorner", flyKeyButton).CornerRadius = UDim.new(0, 6)
+
+flyKeyButton.MouseButton1Click:Connect(function()
+	isBindingFlyKey = true
+	flyKeyButton.Text = "키 입력 대기..."
+	flyKeyButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
 end)
+
+
+AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
+	setFlyEnabled(state)
+end)
+
 
 AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
 	flySpeed = val
@@ -742,6 +797,15 @@ Mouse.Button1Down:Connect(function()
 end)
 
 Services.Input.InputBegan:Connect(function(input, gp)
+	if isBindingFlyKey then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			flyToggleKey = input.KeyCode
+			isBindingFlyKey = false
+			flyKeyButton.Text = flyToggleKey.Name
+			flyKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
+		end
+		return
+	end
 	if isBindingKey then
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			toggleKey = input.KeyCode
@@ -754,6 +818,8 @@ Services.Input.InputBegan:Connect(function(input, gp)
 	end
 	if not gp and input.KeyCode == toggleKey and rootGui.Parent then
 		mainFrame.Visible = not mainFrame.Visible
+	elseif not gp and input.KeyCode == flyToggleKey and rootGui.Parent then
+		setFlyEnabled(not flyEnabled)
 	end
 end)
 

@@ -520,6 +520,10 @@ local function setFlyEnabled(state)
 	end
 end
 
+AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
+	setFlyEnabled(state)
+end)
+
 local flyKeyCard = Instance.new("Frame", playerPage)
 flyKeyCard.Size = UDim2.new(1, 0, 0, 62)
 flyKeyCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
@@ -563,9 +567,6 @@ flyKeyButton.MouseButton1Click:Connect(function()
 end)
 
 
-AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
-	setFlyEnabled(state)
-end)
 
 
 AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)

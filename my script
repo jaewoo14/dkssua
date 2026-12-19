@@ -28,6 +28,7 @@ end
 local rootGui = Instance.new("ScreenGui", guiParent)
 rootGui.Name = "ModernSideHub"
 rootGui.ResetOnSpawn = false
+rootGui.IgnoreGuiInset = true
 rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local mainFrame = Instance.new("Frame", rootGui)
@@ -717,60 +718,84 @@ aimColorButton.MouseButton1Click:Connect(function()
 end)
 
 
--- NPC-only camera tracking. Player characters are explicitly excluded.
-local aimNpcLoop
+-- NPC-only sticky camera lock.
+-- A target is acquired only while it is inside the FOV circle.
+-- Once acquired, it remains locked until the NPC is removed or defeated.
 local aimScanElapsed = 0
 local aimCachedTarget = nil
-aimNpcLoop = Services.Run.RenderStepped:Connect(function(deltaTime)
+
+Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
     if not rootGui or not rootGui.Parent then
-        aimNpcLoop:Disconnect()
+        Services.Run:UnbindFromRenderStep("NPC_Aim_Lock")
         return
     end
 
     if not aimNpcLockEnabled then
+        aimCachedTarget = nil
+        aimScanElapsed = 0
         return
     end
 
     local camera = workspace.CurrentCamera
     if not camera then
+        aimCachedTarget = nil
         return
     end
 
-    aimScanElapsed += deltaTime
-    if aimScanElapsed >= 0.12 then
-        aimScanElapsed = 0
-        local viewport = camera.ViewportSize
-        local screenCenter = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
-        local bestPart = nil
-        local bestScreenDistance = aimFovSize
+    -- Keep the current target even if mouse movement makes it leave the FOV.
+    -- Only search for a new target when there is no valid locked NPC.
+    local targetValid = aimCachedTarget
+        and aimCachedTarget.Parent
+        and aimCachedTarget:IsDescendantOf(workspace)
 
-        for _, object in ipairs(workspace:GetDescendants()) do
-        if object:IsA("Model") and not Services.Players:GetPlayerFromCharacter(object) then
-            local humanoid = object:FindFirstChildOfClass("Humanoid")
-            local rootPart = object:FindFirstChild("HumanoidRootPart")
-            if humanoid and humanoid.Health > 0 and rootPart then
-                local targetPart = object:FindFirstChild("Head") or rootPart
-                local screenPoint, onScreen = camera:WorldToViewportPoint(targetPart.Position)
-                if onScreen and screenPoint.Z > 0 then
-                    local distanceFromCenter = (
-                        Vector2.new(screenPoint.X, screenPoint.Y) - screenCenter
-                    ).Magnitude
-                    if distanceFromCenter <= bestScreenDistance then
-                        bestScreenDistance = distanceFromCenter
-                        bestPart = targetPart
+    if targetValid then
+        local model = aimCachedTarget:FindFirstAncestorOfClass("Model")
+        local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+        targetValid = humanoid ~= nil
+            and humanoid.Health > 0
+            and Services.Players:GetPlayerFromCharacter(model) == nil
+    end
+
+    if not targetValid then
+        aimCachedTarget = nil
+        aimScanElapsed += deltaTime
+
+        if aimScanElapsed >= 0.05 then
+            aimScanElapsed = 0
+            local viewport = camera.ViewportSize
+            local screenCenter = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+            local bestPart = nil
+            local bestScreenDistance = aimFovSize
+
+            for _, object in ipairs(workspace:GetDescendants()) do
+                if object:IsA("Model") and not Services.Players:GetPlayerFromCharacter(object) then
+                    local humanoid = object:FindFirstChildOfClass("Humanoid")
+                    local rootPart = object:FindFirstChild("HumanoidRootPart")
+
+                    if humanoid and humanoid.Health > 0 and rootPart then
+                        local targetPart = object:FindFirstChild("Head") or rootPart
+                        local screenPoint, onScreen = camera:WorldToViewportPoint(targetPart.Position)
+
+                        if onScreen and screenPoint.Z > 0 then
+                            local screenPosition = Vector2.new(screenPoint.X, screenPoint.Y)
+                            local distanceFromCenter = (screenPosition - screenCenter).Magnitude
+
+                            if distanceFromCenter <= aimFovSize
+                                and distanceFromCenter < bestScreenDistance then
+                                bestScreenDistance = distanceFromCenter
+                                bestPart = targetPart
+                            end
+                        end
                     end
                 end
             end
+
+            aimCachedTarget = bestPart
         end
-        end
-        aimCachedTarget = bestPart
     end
 
     if aimCachedTarget and aimCachedTarget.Parent then
-        local desiredCFrame = CFrame.lookAt(camera.CFrame.Position, aimCachedTarget.Position)
-        camera.CFrame = camera.CFrame:Lerp(desiredCFrame, aimSmoothness)
-    else
-        aimCachedTarget = nil
+        camera.CFrame = CFrame.lookAt(camera.CFrame.Position, aimCachedTarget.Position)
     end
 end)
 

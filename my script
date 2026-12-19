@@ -1,4 +1,4 @@
-local Services = {
+ local Services = {
 	Players = game:GetService("Players"),
 	Input = game:GetService("UserInputService"),
 	Tween = game:GetService("TweenService"),
@@ -61,7 +61,7 @@ local subTitleLabel = Instance.new("TextLabel", header)
 subTitleLabel.Size = UDim2.new(1, -100, 0, 14)
 subTitleLabel.Position = UDim2.new(0, 18, 0, 27)
 subTitleLabel.BackgroundTransparency = 1
-subTitleLabel.Text = "Clean Glass Interface"
+subTitleLabel.Text = "NPC Practice | FOV MAX 800 | Ragebot Tab"
 subTitleLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
 subTitleLabel.Font = Enum.Font.Gotham
 subTitleLabel.TextSize = 11
@@ -469,7 +469,7 @@ local ragebotPage = CreateTab("Ragebot", "⚡")
 
 AddInfoCard(ragebotPage, "NPC Practice", "NPC 연습용 설정 페이지입니다")
 AddInfoCard(ragebotPage, "Target Filter", "FOV 원 안의 NPC만 선택하며 플레이어는 제외합니다")
-AddInfoCard(ragebotPage, "FOV Settings", "FOV 반경은 Aim Training 탭에서 최대 800까지 설정할 수 있습니다")
+AddInfoCard(ragebotPage, "FOV Settings", "Ragebot 또는 Aim Training 탭에서 반경을 설정할 수 있습니다")
 AddInfoCard(ragebotPage, "Status", "현재 탭에는 설정 UI만 있으며 자동 공격 기능은 포함되지 않습니다")
 
 
@@ -586,6 +586,7 @@ local aimFovSize = 180
 local aimFovVisible = false
 local aimNpcLockEnabled = false
 local aimSmoothness = 0.18
+
 local aimFovCircle = Instance.new("Frame")
 aimFovCircle.Name = "AimTrainingFOV"
 aimFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -596,6 +597,15 @@ aimFovCircle.BorderSizePixel = 0
 aimFovCircle.Visible = false
 aimFovCircle.ZIndex = 20
 aimFovCircle.Parent = rootGui
+
+-- The Ragebot page exposes the same NPC-training FOV setting.
+-- Both sliders update the same radius and circle size.
+AddInfoCard(ragebotPage, "NPC FOV Control", "이 설정은 Aim Training 탭과 동일하게 적용됩니다")
+AddSliderCard(ragebotPage, "Ragebot FOV", 50, 800, aimFovSize, function(value)
+    aimFovSize = value
+    aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
+end)
+AddInfoCard(ragebotPage, "Range", "최소 50 / 최대 800")
 
 local aimFovCorner = Instance.new("UICorner")
 aimFovCorner.CornerRadius = UDim.new(1, 0)
@@ -619,7 +629,7 @@ AddToggleCard(aimPage, "NPC Camera Lock", "원이 켜지면 가장 가까운 NPC
     aimNpcLockEnabled = state
 end)
 
-AddSliderCard(aimPage, "FOV Radius", 50, 800, 180, function(value)
+AddSliderCard(aimPage, "FOV Radius (MAX 800)", 50, 800, 180, function(value)
     aimFovSize = value
     aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
 end)

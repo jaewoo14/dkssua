@@ -1,4 +1,5 @@
- local Services = {
+-- Build: FOV800_RAGEBOT_TAB_BUILD2
+local Services = {
 	Players = game:GetService("Players"),
 	Input = game:GetService("UserInputService"),
 	Tween = game:GetService("TweenService"),
@@ -51,7 +52,7 @@ local titleLabel = Instance.new("TextLabel", header)
 titleLabel.Size = UDim2.new(1, -100, 0, 20)
 titleLabel.Position = UDim2.new(0, 18, 0, 8)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AetherHub | Custom Menu"
+titleLabel.Text = "AetherHub | Custom Menu v2"
 titleLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 14
@@ -61,7 +62,7 @@ local subTitleLabel = Instance.new("TextLabel", header)
 subTitleLabel.Size = UDim2.new(1, -100, 0, 14)
 subTitleLabel.Position = UDim2.new(0, 18, 0, 27)
 subTitleLabel.BackgroundTransparency = 1
-subTitleLabel.Text = "NPC Practice | FOV MAX 800 | Ragebot Tab"
+subTitleLabel.Text = "NPC Practice | FOV MAX 800 | Ragebot Tab | BUILD 2"
 subTitleLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
 subTitleLabel.Font = Enum.Font.Gotham
 subTitleLabel.TextSize = 11

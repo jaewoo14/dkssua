@@ -465,6 +465,12 @@ end
 local aboutPage = CreateTab("About", "ⓘ")
 local playerPage = CreateTab("Player", "👤")
 local aimPage = CreateTab("Aim Training", "◎")
+local ragebotPage = CreateTab("Ragebot", "⚡")
+
+AddInfoCard(ragebotPage, "NPC Practice", "NPC 연습용 설정 페이지입니다")
+AddInfoCard(ragebotPage, "Target Filter", "FOV 원 안의 NPC만 선택하며 플레이어는 제외합니다")
+AddInfoCard(ragebotPage, "FOV Settings", "FOV 반경은 Aim Training 탭에서 최대 800까지 설정할 수 있습니다")
+AddInfoCard(ragebotPage, "Status", "현재 탭에는 설정 UI만 있으며 자동 공격 기능은 포함되지 않습니다")
 
 
 local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
@@ -613,7 +619,7 @@ AddToggleCard(aimPage, "NPC Camera Lock", "원이 켜지면 가장 가까운 NPC
     aimNpcLockEnabled = state
 end)
 
-AddSliderCard(aimPage, "FOV Radius", 50, 500, 180, function(value)
+AddSliderCard(aimPage, "FOV Radius", 50, 800, 180, function(value)
     aimFovSize = value
     aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
 end)

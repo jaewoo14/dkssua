@@ -574,10 +574,11 @@ AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
 	flySpeed = val
 end)
 
--- Aim Training: 화면 중앙의 연습용 FOV 표시만 담당합니다.
--- 다른 플레이어를 자동으로 조준하거나 공격하지 않습니다.
+-- Aim Training: FOV 범위 안의 NPC를 카메라로 부드럽게 추적합니다.
 local aimFovSize = 180
 local aimFovVisible = false
+local aimNpcLockEnabled = false
+local aimSmoothness = 0.18
 local aimFovCircle = Instance.new("Frame")
 aimFovCircle.Name = "AimTrainingFOV"
 aimFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -601,13 +602,14 @@ aimFovStroke.Parent = aimFovCircle
 
 local aimFovInfo = AddInfoCard(
     aimPage,
-    "Aim Training Overlay",
-    "화면 중앙에 연습용 FOV 원을 표시합니다"
+    "NPC Aim Training",
+    "FOV 원 안의 가장 가까운 NPC를 카메라로 추적합니다"
 )
 
-AddToggleCard(aimPage, "Show FOV Circle", "연습 범위를 화면에 표시합니다", function(state)
+AddToggleCard(aimPage, "NPC Camera Lock", "원이 켜지면 가장 가까운 NPC를 카메라가 따라갑니다", function(state)
     aimFovVisible = state
     aimFovCircle.Visible = state
+    aimNpcLockEnabled = state
 end)
 
 AddSliderCard(aimPage, "FOV Radius", 50, 500, 180, function(value)
@@ -622,7 +624,7 @@ end)
 AddInfoCard(
     aimPage,
     "Targeting",
-    "플레이어 자동 조준 및 자동 발사는 포함하지 않습니다"
+    "Humanoid가 있는 NPC만 추적하며 플레이어는 제외합니다"
 )
 
 
@@ -714,6 +716,63 @@ aimColorButton.MouseButton1Click:Connect(function()
     aimColorButton.Text = selected.name
 end)
 
+
+-- NPC-only camera tracking. Player characters are explicitly excluded.
+local aimNpcLoop
+local aimScanElapsed = 0
+local aimCachedTarget = nil
+aimNpcLoop = Services.Run.RenderStepped:Connect(function(deltaTime)
+    if not rootGui or not rootGui.Parent then
+        aimNpcLoop:Disconnect()
+        return
+    end
+
+    if not aimNpcLockEnabled then
+        return
+    end
+
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+
+    aimScanElapsed += deltaTime
+    if aimScanElapsed >= 0.12 then
+        aimScanElapsed = 0
+        local viewport = camera.ViewportSize
+        local screenCenter = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+        local bestPart = nil
+        local bestScreenDistance = aimFovSize
+
+        for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Model") and not Services.Players:GetPlayerFromCharacter(object) then
+            local humanoid = object:FindFirstChildOfClass("Humanoid")
+            local rootPart = object:FindFirstChild("HumanoidRootPart")
+            if humanoid and humanoid.Health > 0 and rootPart then
+                local targetPart = object:FindFirstChild("Head") or rootPart
+                local screenPoint, onScreen = camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen and screenPoint.Z > 0 then
+                    local distanceFromCenter = (
+                        Vector2.new(screenPoint.X, screenPoint.Y) - screenCenter
+                    ).Magnitude
+                    if distanceFromCenter <= bestScreenDistance then
+                        bestScreenDistance = distanceFromCenter
+                        bestPart = targetPart
+                    end
+                end
+            end
+        end
+        end
+        aimCachedTarget = bestPart
+    end
+
+    if aimCachedTarget and aimCachedTarget.Parent then
+        local desiredCFrame = CFrame.lookAt(camera.CFrame.Position, aimCachedTarget.Position)
+        camera.CFrame = camera.CFrame:Lerp(desiredCFrame, aimSmoothness)
+    else
+        aimCachedTarget = nil
+    end
+end)
 
 AddPlayerTPCard(playerPage)
 
@@ -842,6 +901,7 @@ Services.Input.InputBegan:Connect(function(input, gp)
 	elseif not gp and input.KeyCode == aimToggleKey and rootGui.Parent then
 		aimFovVisible = not aimFovVisible
 		aimFovCircle.Visible = aimFovVisible
+		aimNpcLockEnabled = aimFovVisible
 	end
 end)
 

@@ -735,7 +735,7 @@ aimColorButton.MouseButton1Click:Connect(function()
 end)
 
 
--- NPC-only sticky camera lock.
+-- player-only sticky camera lock.
 -- A target is acquired only while it is inside the FOV circle.
 -- Once acquired, it remains locked until the NPC is removed or defeated.
 local aimScanElapsed = 0
@@ -771,6 +771,7 @@ Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value +
         targetValid = humanoid ~= nil
             and humanoid.Health > 0
             and Services.Players:GetPlayerFromCharacter(model) ~= nil
+			and model ~= Services.Players.LocalPlayer.Character
     end
 
     if not targetValid then

@@ -770,7 +770,7 @@ Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value +
         local humanoid = model and model:FindFirstChildOfClass("Humanoid")
         targetValid = humanoid ~= nil
             and humanoid.Health > 0
-            and Services.Players:GetPlayerFromCharacter(model) == nil
+            and Services.Players:GetPlayerFromCharacter(model) ~= nil
     end
 
     if not targetValid then
@@ -785,7 +785,7 @@ Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value +
             local bestScreenDistance = aimFovSize
 
             for _, object in ipairs(workspace:GetDescendants()) do
-                if object:IsA("Model") and not Services.Players:GetPlayerFromCharacter(object) then
+               if object:IsA("Model") and Services.Players:GetPlayerFromCharacter(object) then
                     local humanoid = object:FindFirstChildOfClass("Humanoid")
                     local rootPart = object:FindFirstChild("HumanoidRootPart")
 

@@ -736,8 +736,11 @@ end)
 
 
 -- player-only sticky camera lock.
--- A target is acquired only while it is inside the FOV circle.
--- Once acquired, it remains locked until the NPC is removed or defeated.
+-- Keep the current target even if mouse movement makes it leave the FOV.
+-- Only search for a new target when there is no valid locked NPC.
+local targetValid = aimCachedTarget
+    and aimCachedTarget.Parent
+    and aimCachedTarget:IsDescendantOf(workspace)
 local aimScanElapsed = 0
 local aimCachedTarget = nil
 

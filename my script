@@ -765,14 +765,48 @@ Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value +
         and aimCachedTarget.Parent
         and aimCachedTarget:IsDescendantOf(workspace)
 
+  -- player-only sticky camera lock.
+-- A target is acquired only while it is inside the FOV circle.
+-- Once acquired, it remains locked until the NPC is removed or defeated.
+local aimScanElapsed = 0
+local aimCachedTarget = nil
+
+Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
+    if not rootGui or not rootGui.Parent then
+        Services.Run:UnbindFromRenderStep("NPC_Aim_Lock")
+        return
+    end
+
+    if not aimNpcLockEnabled then
+        aimCachedTarget = nil
+        aimScanElapsed = 0
+        return
+    end
+
+    local camera = workspace.CurrentCamera
+    if not camera then
+        aimCachedTarget = nil
+        return
+    end
+
+    -- Keep the current target even if mouse movement makes it leave the FOV.
+    -- Only search for a new target when there is no valid locked NPC.
+    local targetValid = aimCachedTarget
+        and aimCachedTarget.Parent
+        and aimCachedTarget:IsDescendantOf(workspace)
+
     if targetValid then
         local model = aimCachedTarget:FindFirstAncestorOfClass("Model")
         local humanoid = model and model:FindFirstChildOfClass("Humanoid")
         targetValid = humanoid ~= nil
             and humanoid.Health > 0
             and Services.Players:GetPlayerFromCharacter(model) ~= nil
-			and model ~= Services.Players.LocalPlayer.Character
+            and model ~= Services.Players.LocalPlayer.Character
     end
+
+    if not targetValid then
+        aimCachedTarget = nil
+        aimScanElapsed += deltaTime
 
     if not targetValid then
         aimCachedTarget = nil

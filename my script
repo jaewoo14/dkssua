@@ -1,991 +1,1028 @@
--- Build: FOV800_RAGEBOT_TAB_BUILD2
-local Services = {
-	Players = game:GetService("Players"),
-	Input = game:GetService("UserInputService"),
-	Tween = game:GetService("TweenService"),
-	Run = game:GetService("RunService")
+-- FlyHub: self-contained multi-mode Roblox flight hub
+-- WASD / left stick move - Space up - LeftControl or LeftShift down - F toggles the selected module
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local LP = Players.LocalPlayer
+
+local refreshUI
+local shutdown
+
+local Theme = {
+	Background = Color3.fromRGB(13, 14, 20),
+	Panel = Color3.fromRGB(20, 22, 31),
+	Card = Color3.fromRGB(30, 33, 47),
+	Stroke = Color3.fromRGB(42, 46, 64),
+	Text = Color3.fromRGB(238, 240, 250),
+	Muted = Color3.fromRGB(128, 136, 160),
+	Accent = Color3.fromRGB(122, 92, 255),
+	AccentSoft = Color3.fromRGB(178, 160, 255),
+	Success = Color3.fromRGB(84, 224, 142),
+	SuccessBg = Color3.fromRGB(20, 52, 36),
+	Danger = Color3.fromRGB(224, 82, 96),
 }
 
-local Client = Services.Players.LocalPlayer
-local Mouse = Client:GetMouse()
-local toggleKey = Enum.KeyCode.RightShift
-local isBindingKey = false
-local flyToggleKey = Enum.KeyCode.F
-local isBindingFlyKey = false
-local aimToggleKey = Enum.KeyCode.G
-local isBindingAimKey = false
-
-local function Tween(obj, props, dur)
-	local anim = Services.Tween:Create(obj, TweenInfo.new(dur or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props)
-	anim:Play()
-	return anim
+local function new(className, props)
+	local inst = Instance.new(className)
+	local parent
+	for key, value in pairs(props or {}) do
+		if key == "Parent" then
+			parent = value
+		else
+			inst[key] = value
+		end
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
 end
 
-local guiParent = Client:WaitForChild("PlayerGui")
-if guiParent:FindFirstChild("ModernSideHub") then
-	guiParent.ModernSideHub:Destroy()
+local function round(parent, radius)
+	return new("UICorner", {
+		CornerRadius = UDim.new(0, radius or 8),
+		Parent = parent,
+	})
 end
 
-local rootGui = Instance.new("ScreenGui", guiParent)
-rootGui.Name = "ModernSideHub"
-rootGui.ResetOnSpawn = false
-rootGui.IgnoreGuiInset = true
-rootGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local function outline(parent, color, thickness, transparency)
+	return new("UIStroke", {
+		Color = color or Theme.Stroke,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = parent,
+	})
+end
 
-local mainFrame = Instance.new("Frame", rootGui)
-mainFrame.Size = UDim2.new(0, 560, 0, 410)
-mainFrame.Position = UDim2.new(0.5, -280, 0.5, -205)
-mainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
-mainFrame.BackgroundTransparency = 0.12
-mainFrame.ClipsDescendants = true
-Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+local function pad(parent, top, right, bottom, left)
+	return new("UIPadding", {
+		PaddingTop = UDim.new(0, top),
+		PaddingRight = UDim.new(0, right or top),
+		PaddingBottom = UDim.new(0, bottom or top),
+		PaddingLeft = UDim.new(0, left or right or top),
+		Parent = parent,
+	})
+end
 
-local mainStroke = Instance.new("UIStroke", mainFrame)
-mainStroke.Color = Color3.fromRGB(55, 55, 65)
-mainStroke.Thickness = 1
+local Settings = {
+	Speed = 60,
+	VerticalSpeed = 45,
+}
 
-local header = Instance.new("Frame", mainFrame)
-header.Size = UDim2.new(1, 0, 0, 48)
-header.BackgroundTransparency = 1
+local function getCharacterParts()
+	local character = LP.Character
+	if not character then
+		return nil, nil
+	end
+	return character:FindFirstChildOfClass("Humanoid"), character:FindFirstChild("HumanoidRootPart")
+end
 
-local titleLabel = Instance.new("TextLabel", header)
-titleLabel.Size = UDim2.new(1, -100, 0, 20)
-titleLabel.Position = UDim2.new(0, 18, 0, 8)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AetherHub | Custom Menu v2"
-titleLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 14
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+local function setPlatformStand(enabled)
+	local humanoid = getCharacterParts()
+	if humanoid then
+		humanoid.PlatformStand = enabled
+	end
+end
 
-local subTitleLabel = Instance.new("TextLabel", header)
-subTitleLabel.Size = UDim2.new(1, -100, 0, 14)
-subTitleLabel.Position = UDim2.new(0, 18, 0, 27)
-subTitleLabel.BackgroundTransparency = 1
-subTitleLabel.Text = "NPC Practice | FOV MAX 800 | Ragebot Tab | BUILD 2"
-subTitleLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
-subTitleLabel.Font = Enum.Font.Gotham
-subTitleLabel.TextSize = 11
-subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+local function readAxes()
+	local forward, strafe, vertical = 0, 0, 0
 
-local dragging, dragStart, startPos
-header.InputBegan:Connect(function(input)
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then forward = forward + 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then forward = forward - 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then strafe = strafe + 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then strafe = strafe - 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical = vertical + 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+		vertical = vertical - 1
+	end
+
+	if UserInputService.GamepadEnabled then
+		local ok, state = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
+		if ok and state then
+			for _, input in ipairs(state) do
+				if input.KeyCode == Enum.KeyCode.Thumbstick1 then
+					local pos = input.Position
+					if math.abs(pos.X) > 0.12 then strafe = strafe + pos.X end
+					if math.abs(pos.Y) > 0.12 then forward = forward + pos.Y end
+				end
+			end
+		end
+	end
+
+	return forward, strafe, vertical
+end
+
+local function getMoveVector()
+	local forward, strafe, vertical = readAxes()
+	local direction = Vector3.zero
+	local camera = workspace.CurrentCamera
+
+	if camera and (forward ~= 0 or strafe ~= 0) then
+		local look = camera.CFrame.LookVector
+		local right = camera.CFrame.RightVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local flatRight = Vector3.new(right.X, 0, right.Z)
+		if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit end
+		if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit end
+		direction = flatLook * forward + flatRight * strafe
+		if direction.Magnitude > 1 then direction = direction.Unit end
+	end
+
+	if direction.Magnitude == 0 then
+		local humanoid = getCharacterParts()
+		local move = humanoid and humanoid.MoveDirection
+		if move then
+			local flat = Vector3.new(move.X, 0, move.Z)
+			if flat.Magnitude > 0.05 then
+				direction = flat.Magnitude > 1 and flat.Unit or flat
+			end
+		end
+	end
+
+	return direction, math.clamp(vertical, -1, 1)
+end
+
+local function makeBodyVelocity(root)
+	local body = Instance.new("BodyVelocity")
+	body.Name = "FlyHubVelocity"
+	body.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+	body.P = 12500
+	body.Velocity = Vector3.zero
+	body.Parent = root
+	return body
+end
+
+local VelocityFly = {
+	id = "velocity",
+	name = "Velocity",
+	tag = "ENGINE · BODYVELOCITY",
+	summary = "Camera-relative BodyVelocity flight. Smooth physics and a steady hover when idle.",
+	active = false,
+}
+
+function VelocityFly:_drop()
+	if self.body then
+		self.body:Destroy()
+		self.body = nil
+	end
+	self.root = nil
+end
+
+function VelocityFly:_build(root)
+	self:_drop()
+	self.body = makeBodyVelocity(root)
+	self.root = root
+end
+
+function VelocityFly:Activate()
+	local humanoid, root = getCharacterParts()
+	if humanoid then
+		humanoid.PlatformStand = true
+	end
+	if root then
+		self:_build(root)
+	end
+end
+
+function VelocityFly:Deactivate()
+	self:_drop()
+	setPlatformStand(false)
+end
+
+function VelocityFly:Step(dt)
+	local humanoid, root = getCharacterParts()
+	if not root then
+		self:_drop()
+		return
+	end
+	if humanoid and not humanoid.PlatformStand then
+		humanoid.PlatformStand = true
+	end
+	if self.root ~= root or not self.body then
+		self:_build(root)
+	end
+	local direction, vertical = getMoveVector()
+	self.body.Velocity = direction * Settings.Speed + Vector3.new(0, vertical * Settings.VerticalSpeed, 0)
+end
+
+local CFrameFly = {
+	id = "cframe",
+	name = "CFrame",
+	tag = "ENGINE · RENDERSTEP",
+	summary = "Direct CFrame stepping every frame. Instant response and passes through geometry.",
+	active = false,
+}
+
+function CFrameFly:Activate()
+	setPlatformStand(true)
+end
+
+function CFrameFly:Deactivate()
+	setPlatformStand(false)
+end
+
+function CFrameFly:Step(dt)
+	local humanoid, root = getCharacterParts()
+	if not root then
+		return
+	end
+	if humanoid and not humanoid.PlatformStand then
+		humanoid.PlatformStand = true
+	end
+	local direction, vertical = getMoveVector()
+	local velocity = direction * Settings.Speed + Vector3.new(0, vertical * Settings.VerticalSpeed, 0)
+	root.CFrame = root.CFrame + velocity * dt
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+end
+
+local PlatformFly = {
+	id = "platform",
+	name = "Platform",
+	tag = "ENGINE · WELD",
+	summary = "Anchored invisible platform welded under your feet. Classic carpet flight.",
+	active = false,
+}
+
+function PlatformFly:_drop()
+	if self.weld then
+		self.weld:Destroy()
+		self.weld = nil
+	end
+	if self.part then
+		self.part:Destroy()
+		self.part = nil
+	end
+	self.root = nil
+end
+
+function PlatformFly:_build(root)
+	self:_drop()
+	local part = Instance.new("Part")
+	part.Name = "FlyHubPlatform"
+	part.Size = Vector3.new(6, 0.5, 6)
+	part.Transparency = 1
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Massless = true
+	part.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.1, 0))
+	part.Parent = workspace
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = part
+	weld.Parent = part
+	self.part = part
+	self.weld = weld
+	self.root = root
+end
+
+function PlatformFly:_lockJump(humanoid)
+	if humanoid and self.jumpLocked ~= humanoid then
+		pcall(humanoid.SetStateEnabled, humanoid, Enum.HumanoidStateType.Jumping, false)
+		self.jumpLocked = humanoid
+	end
+end
+
+function PlatformFly:Activate()
+	local humanoid, root = getCharacterParts()
+	self:_lockJump(humanoid)
+	if root then
+		self:_build(root)
+	end
+end
+
+function PlatformFly:Deactivate()
+	self:_drop()
+	if self.jumpLocked then
+		pcall(self.jumpLocked.SetStateEnabled, self.jumpLocked, Enum.HumanoidStateType.Jumping, true)
+		self.jumpLocked = nil
+	end
+	local humanoid = getCharacterParts()
+	if humanoid then
+		pcall(humanoid.SetStateEnabled, humanoid, Enum.HumanoidStateType.Jumping, true)
+	end
+end
+
+function PlatformFly:Step(dt)
+	local humanoid, root = getCharacterParts()
+	if not root or (humanoid and humanoid.Health <= 0) then
+		self:_drop()
+		return
+	end
+	self:_lockJump(humanoid)
+	if self.root ~= root or not self.part then
+		self:_build(root)
+	end
+	local direction, vertical = getMoveVector()
+	local velocity = direction * Settings.Speed + Vector3.new(0, vertical * Settings.VerticalSpeed, 0)
+	if velocity.Magnitude > 0 then
+		self.part.CFrame = self.part.CFrame + velocity * dt
+	end
+end
+
+local GyroFly = {
+	id = "gyro",
+	name = "Gyro",
+	tag = "ENGINE · BODYGYRO",
+	summary = "BodyVelocity with BodyGyro. Locks your facing to the camera while flying.",
+	active = false,
+}
+
+function GyroFly:_drop()
+	if self.body then
+		self.body:Destroy()
+		self.body = nil
+	end
+	if self.gyro then
+		self.gyro:Destroy()
+		self.gyro = nil
+	end
+	self.root = nil
+end
+
+function GyroFly:_build(root)
+	self:_drop()
+	self.body = makeBodyVelocity(root)
+	local gyro = Instance.new("BodyGyro")
+	gyro.Name = "FlyHubGyro"
+	gyro.MaxTorque = Vector3.new(4e5, 4e5, 4e5)
+	gyro.P = 10000
+	gyro.D = 500
+	gyro.CFrame = root.CFrame
+	gyro.Parent = root
+	self.gyro = gyro
+	self.root = root
+end
+
+function GyroFly:Activate()
+	local humanoid, root = getCharacterParts()
+	if humanoid then
+		humanoid.PlatformStand = true
+	end
+	if root then
+		self:_build(root)
+	end
+end
+
+function GyroFly:Deactivate()
+	self:_drop()
+	setPlatformStand(false)
+end
+
+function GyroFly:Step(dt)
+	local humanoid, root = getCharacterParts()
+	if not root then
+		self:_drop()
+		return
+	end
+	if humanoid and not humanoid.PlatformStand then
+		humanoid.PlatformStand = true
+	end
+	if self.root ~= root or not self.body or not self.gyro then
+		self:_build(root)
+	end
+	local direction, vertical = getMoveVector()
+	self.body.Velocity = direction * Settings.Speed + Vector3.new(0, vertical * Settings.VerticalSpeed, 0)
+	local camera = workspace.CurrentCamera
+	if camera then
+		local look = camera.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 1e-3 then
+			local position = root.Position
+			self.gyro.CFrame = CFrame.lookAt(position, position + flat.Unit)
+		end
+	end
+end
+
+local Modes = { VelocityFly, CFrameFly, PlatformFly, GyroFly }
+
+local Hub = {
+	active = nil,
+	selected = VelocityFly,
+}
+
+local function stopActive()
+	local mode = Hub.active
+	if not mode then
+		return
+	end
+	Hub.active = nil
+	mode.active = false
+	mode:Deactivate()
+	refreshUI()
+end
+
+local function startMode(mode)
+	if Hub.active == mode then
+		return
+	end
+	if Hub.active then
+		stopActive()
+	end
+	local humanoid, root = getCharacterParts()
+	if not (humanoid and root) then
+		warn("FlyHub: character not ready")
+		refreshUI()
+		return
+	end
+	Hub.active = mode
+	mode.active = true
+	mode:Activate()
+	refreshUI()
+end
+
+local function toggleMode(mode)
+	if not mode then
+		return
+	end
+	if mode.active then
+		stopActive()
+	else
+		startMode(mode)
+	end
+end
+
+local runtimeConnections = {}
+
+local function holdConnection(connection)
+	table.insert(runtimeConnections, connection)
+	return connection
+end
+
+local function dropConnections()
+	for _, connection in ipairs(runtimeConnections) do
+		connection:Disconnect()
+	end
+	table.clear(runtimeConnections)
+end
+
+pcall(function()
+	local old = CoreGui:FindFirstChild("FlyHub")
+	if old then
+		old:Destroy()
+	end
+end)
+do
+	local playerGui = LP:FindFirstChildOfClass("PlayerGui")
+	local old = playerGui and playerGui:FindFirstChild("FlyHub")
+	if old then
+		old:Destroy()
+	end
+end
+
+local gui = new("ScreenGui", {
+	Name = "FlyHub",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+	DisplayOrder = 100,
+})
+
+local coreParented = pcall(function()
+	gui.Parent = CoreGui
+end)
+if not coreParented or not gui.Parent then
+	gui.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local WINDOW_WIDTH = 560
+local WINDOW_HEIGHT = 388
+local TITLE_HEIGHT = 44
+
+local window = new("Frame", {
+	Name = "Window",
+	Size = UDim2.fromOffset(WINDOW_WIDTH, WINDOW_HEIGHT),
+	Position = UDim2.new(0.5, -WINDOW_WIDTH / 2, 0.5, -WINDOW_HEIGHT / 2),
+	BackgroundColor3 = Theme.Background,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	Parent = gui,
+})
+round(window, 14)
+outline(window, Theme.Stroke, 1, 0.25)
+
+local titleBar = new("Frame", {
+	Name = "TitleBar",
+	Size = UDim2.new(1, 0, 0, TITLE_HEIGHT),
+	BackgroundTransparency = 1,
+	Active = true,
+	Parent = window,
+})
+
+local logo = new("Frame", {
+	Position = UDim2.new(0, 16, 0.5, -12),
+	Size = UDim2.fromOffset(24, 24),
+	BackgroundColor3 = Theme.Accent,
+	BorderSizePixel = 0,
+	Parent = titleBar,
+})
+round(logo, 7)
+new("TextLabel", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Text = "F",
+	TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	Parent = logo,
+})
+new("TextLabel", {
+	Position = UDim2.fromOffset(50, 0),
+	Size = UDim2.new(0, 240, 1, 0),
+	BackgroundTransparency = 1,
+	Text = "FLY HUB",
+	TextColor3 = Theme.Text,
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = titleBar,
+})
+new("Frame", {
+	Position = UDim2.new(0, 0, 1, -1),
+	Size = UDim2.new(1, 0, 0, 1),
+	BackgroundColor3 = Theme.Stroke,
+	BackgroundTransparency = 0.4,
+	BorderSizePixel = 0,
+	Parent = titleBar,
+})
+
+local function makeControl(text, xOffset, hoverColor)
+	local button = new("TextButton", {
+		Size = UDim2.fromOffset(28, 28),
+		Position = UDim2.new(1, xOffset, 0.5, -14),
+		BackgroundColor3 = Theme.Panel,
+		BorderSizePixel = 0,
+		Text = text,
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+		AutoButtonColor = false,
+		Parent = titleBar,
+	})
+	round(button, 8)
+	button.MouseEnter:Connect(function()
+		button.BackgroundColor3 = Theme.Card
+		button.TextColor3 = hoverColor
+	end)
+	button.MouseLeave:Connect(function()
+		button.BackgroundColor3 = Theme.Panel
+		button.TextColor3 = Theme.Muted
+	end)
+	return button
+end
+
+local minimizeButton = makeControl("–", -78, Theme.Text)
+local closeButton = makeControl("×", -44, Theme.Danger)
+
+local body = new("Frame", {
+	Name = "Body",
+	Position = UDim2.fromOffset(0, TITLE_HEIGHT),
+	Size = UDim2.new(1, 0, 1, -TITLE_HEIGHT),
+	BackgroundTransparency = 1,
+	Parent = window,
+})
+
+local sidebar = new("Frame", {
+	Name = "Sidebar",
+	Position = UDim2.fromOffset(12, 12),
+	Size = UDim2.new(0, 140, 1, -24),
+	BackgroundColor3 = Theme.Panel,
+	BorderSizePixel = 0,
+	Parent = body,
+})
+round(sidebar, 10)
+pad(sidebar, 8)
+new("UIListLayout", {
+	Padding = UDim.new(0, 4),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Parent = sidebar,
+})
+
+local content = new("Frame", {
+	Name = "Content",
+	Position = UDim2.fromOffset(164, 12),
+	Size = UDim2.new(1, -176, 1, -24),
+	BackgroundTransparency = 1,
+	Parent = body,
+})
+
+local tabViews = {}
+
+for index, mode in ipairs(Modes) do
+	local tab = new("TextButton", {
+		Name = mode.name,
+		LayoutOrder = index,
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundColor3 = Theme.Card,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Parent = sidebar,
+	})
+	round(tab, 8)
+	local dot = new("Frame", {
+		Size = UDim2.fromOffset(6, 6),
+		Position = UDim2.new(0, 11, 0.5, -3),
+		BackgroundColor3 = Theme.Muted,
+		BorderSizePixel = 0,
+		Parent = tab,
+	})
+	round(dot, 3)
+	local label = new("TextLabel", {
+		Position = UDim2.fromOffset(25, 0),
+		Size = UDim2.new(1, -30, 1, 0),
+		BackgroundTransparency = 1,
+		Text = mode.name,
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = tab,
+	})
+	tab.MouseEnter:Connect(function()
+		tab.BackgroundTransparency = (Hub.selected == mode) and 0 or 0.55
+		label.TextColor3 = Theme.Text
+	end)
+	tab.MouseLeave:Connect(function()
+		refreshUI()
+	end)
+	tab.MouseButton1Click:Connect(function()
+		Hub.selected = mode
+		refreshUI()
+	end)
+	tabViews[mode] = { button = tab, dot = dot, label = label }
+end
+
+local modeName = new("TextLabel", {
+	Size = UDim2.new(0, 220, 0, 24),
+	BackgroundTransparency = 1,
+	Text = "",
+	TextColor3 = Theme.Text,
+	Font = Enum.Font.GothamBold,
+	TextSize = 20,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = content,
+})
+
+local modeTag = new("TextLabel", {
+	Position = UDim2.fromOffset(0, 27),
+	Size = UDim2.new(1, 0, 0, 14),
+	BackgroundTransparency = 1,
+	Text = "",
+	TextColor3 = Theme.AccentSoft,
+	Font = Enum.Font.GothamBold,
+	TextSize = 10,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = content,
+})
+
+local statusPill = new("Frame", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 0, 0, 2),
+	Size = UDim2.fromOffset(128, 22),
+	BackgroundColor3 = Theme.Card,
+	BorderSizePixel = 0,
+	Parent = content,
+})
+round(statusPill, 11)
+local statusLabel = new("TextLabel", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Text = "IDLE",
+	TextColor3 = Theme.Muted,
+	Font = Enum.Font.GothamBold,
+	TextSize = 10,
+	Parent = statusPill,
+})
+
+local modeSummary = new("TextLabel", {
+	Position = UDim2.fromOffset(0, 46),
+	Size = UDim2.new(1, 0, 0, 40),
+	BackgroundTransparency = 1,
+	Text = "",
+	TextColor3 = Theme.Muted,
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Parent = content,
+})
+
+local toggleBase = Theme.Accent
+
+local toggleButton = new("TextButton", {
+	Position = UDim2.fromOffset(0, 94),
+	Size = UDim2.new(1, 0, 0, 48),
+	BackgroundColor3 = Theme.Accent,
+	BorderSizePixel = 0,
+	Text = "ACTIVATE FLIGHT  ·  F",
+	TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	AutoButtonColor = false,
+	Parent = content,
+})
+round(toggleButton, 10)
+toggleButton.MouseEnter:Connect(function()
+	toggleButton.BackgroundColor3 = toggleBase:Lerp(Color3.new(1, 1, 1), 0.12)
+end)
+toggleButton.MouseLeave:Connect(function()
+	toggleButton.BackgroundColor3 = toggleBase
+end)
+toggleButton.MouseButton1Click:Connect(function()
+	toggleMode(Hub.selected)
+end)
+
+local function createSlider(parent, layoutOrder, title, min, max, value, formatValue, onChange)
+	local row = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundTransparency = 1,
+		LayoutOrder = layoutOrder,
+		Parent = parent,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(0, 160, 0, 16),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = row,
+	})
+	local valueLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.new(0, 140, 0, 16),
+		BackgroundTransparency = 1,
+		Text = formatValue(value),
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	})
+	local track = new("Frame", {
+		Position = UDim2.fromOffset(0, 24),
+		Size = UDim2.new(1, 0, 0, 8),
+		BackgroundColor3 = Theme.Stroke,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = row,
+	})
+	round(track, 4)
+	local fill = new("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	round(fill, 4)
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.fromOffset(14, 14),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	round(knob, 7)
+
+	local function apply(alpha)
+		alpha = math.clamp(alpha, 0, 1)
+		local newValue = math.floor(min + (max - min) * alpha + 0.5)
+		fill.Size = UDim2.fromScale(alpha, 1)
+		knob.Position = UDim2.fromScale(alpha, 0.5)
+		valueLabel.Text = formatValue(newValue)
+		onChange(newValue)
+	end
+
+	local function setFromX(x)
+		local left = track.AbsolutePosition.X
+		local width = math.max(track.AbsoluteSize.X, 1)
+		apply((x - left) / width)
+	end
+
+	local dragging = false
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			setFromX(input.Position.X)
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	holdConnection(UserInputService.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			setFromX(input.Position.X)
+		end
+	end))
+	holdConnection(UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	apply((value - min) / (max - min))
+	return row
+end
+
+local settingsBox = new("Frame", {
+	Position = UDim2.fromOffset(0, 160),
+	Size = UDim2.new(1, 0, 0, 98),
+	BackgroundColor3 = Theme.Panel,
+	BorderSizePixel = 0,
+	Parent = content,
+})
+round(settingsBox, 10)
+pad(settingsBox, 10, 12, 10, 12)
+new("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Parent = settingsBox,
+})
+
+createSlider(settingsBox, 1, "Speed", 5, 400, Settings.Speed, function(v)
+	return v .. " studs/s"
+end, function(v)
+	Settings.Speed = v
+end)
+
+createSlider(settingsBox, 2, "Vertical speed", 5, 300, Settings.VerticalSpeed, function(v)
+	return v .. " studs/s"
+end, function(v)
+	Settings.VerticalSpeed = v
+end)
+
+new("TextLabel", {
+	Position = UDim2.fromOffset(0, 276),
+	Size = UDim2.new(1, 0, 0, 18),
+	BackgroundTransparency = 1,
+	Text = "WASD move  ·  Space up  ·  Ctrl / Shift down  ·  F toggle",
+	TextColor3 = Theme.Muted,
+	Font = Enum.Font.Gotham,
+	TextSize = 11,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = content,
+})
+
+local mobileButton
+if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+	mobileButton = new("TextButton", {
+		Name = "MobileToggle",
+		Size = UDim2.fromOffset(58, 58),
+		Position = UDim2.new(1, -78, 1, -78),
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0,
+		Text = "FLY",
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		AutoButtonColor = false,
+		Parent = gui,
+	})
+	round(mobileButton, 29)
+	outline(mobileButton, Color3.new(1, 1, 1), 1, 0.75)
+	mobileButton.MouseButton1Click:Connect(function()
+		toggleMode(Hub.selected)
+	end)
+end
+
+refreshUI = function()
+	for mode, view in pairs(tabViews) do
+		local selected = Hub.selected == mode
+		view.button.BackgroundColor3 = Theme.Card
+		view.button.BackgroundTransparency = selected and 0 or 1
+		view.label.TextColor3 = selected and Theme.Text or Theme.Muted
+		if mode.active then
+			view.dot.BackgroundColor3 = Theme.Success
+		elseif selected then
+			view.dot.BackgroundColor3 = Theme.Accent
+		else
+			view.dot.BackgroundColor3 = Theme.Stroke
+		end
+	end
+
+	local mode = Hub.selected
+	modeName.Text = mode.name
+	modeTag.Text = mode.tag
+	modeSummary.Text = mode.summary
+
+	if mode.active then
+		toggleBase = Theme.Danger
+		toggleButton.Text = "DEACTIVATE FLIGHT  ·  F"
+	else
+		toggleBase = Theme.Accent
+		toggleButton.Text = "ACTIVATE FLIGHT  ·  F"
+	end
+	toggleButton.BackgroundColor3 = toggleBase
+
+	if Hub.active then
+		statusPill.BackgroundColor3 = Theme.SuccessBg
+		statusLabel.TextColor3 = Theme.Success
+		statusLabel.Text = "ACTIVE · " .. Hub.active.name:upper()
+	else
+		statusPill.BackgroundColor3 = Theme.Card
+		statusLabel.TextColor3 = Theme.Muted
+		statusLabel.Text = "IDLE"
+	end
+
+	if mobileButton then
+		mobileButton.BackgroundColor3 = Hub.active and Theme.Danger or Theme.Accent
+	end
+end
+
+local draggingWindow = false
+local dragStart, dragOrigin
+
+titleBar.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
+		draggingWindow = true
 		dragStart = input.Position
-		startPos = mainFrame.Position
+		dragOrigin = window.Position
 		input.Changed:Connect(function()
 			if input.UserInputState == Enum.UserInputState.End then
-				dragging = false
+				draggingWindow = false
 			end
 		end)
 	end
 end)
 
-Services.Input.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		Tween(mainFrame, {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)}, 0.05)
+holdConnection(UserInputService.InputChanged:Connect(function(input)
+	if not draggingWindow then
+		return
 	end
-end)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local delta = input.Position - dragStart
+		window.Position = UDim2.new(
+			dragOrigin.X.Scale,
+			dragOrigin.X.Offset + delta.X,
+			dragOrigin.Y.Scale,
+			dragOrigin.Y.Offset + delta.Y
+		)
+	end
+end))
 
 local minimized = false
-local minBtn = Instance.new("TextButton", header)
-minBtn.Size = UDim2.new(0, 28, 0, 28)
-minBtn.Position = UDim2.new(1, -68, 0.5, -14)
-minBtn.BackgroundTransparency = 1
-minBtn.Text = "—"
-minBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 13
-minBtn.MouseButton1Click:Connect(function()
+
+minimizeButton.MouseButton1Click:Connect(function()
 	minimized = not minimized
-	Tween(mainFrame, {Size = minimized and UDim2.new(0, 560, 0, 48) or UDim2.new(0, 560, 0, 410)}, 0.25)
+	body.Visible = not minimized
+	TweenService:Create(window, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromOffset(WINDOW_WIDTH, minimized and TITLE_HEIGHT or WINDOW_HEIGHT),
+	}):Play()
 end)
 
-local closeBtn = Instance.new("TextButton", header)
-closeBtn.Size = UDim2.new(0, 28, 0, 28)
-closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
-closeBtn.BackgroundTransparency = 1
-closeBtn.Text = "✕"
-closeBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 14
-closeBtn.MouseButton1Click:Connect(function()
-	rootGui:Destroy()
+closeButton.MouseButton1Click:Connect(function()
+	shutdown()
 end)
 
-local sidebar = Instance.new("Frame", mainFrame)
-sidebar.Size = UDim2.new(0, 155, 1, -56)
-sidebar.Position = UDim2.new(0, 12, 0, 48)
-sidebar.BackgroundTransparency = 1
-
-local sideLayout = Instance.new("UIListLayout", sidebar)
-sideLayout.Padding = UDim.new(0, 6)
-
-local contentArea = Instance.new("Frame", mainFrame)
-contentArea.Size = UDim2.new(1, -185, 1, -60)
-contentArea.Position = UDim2.new(0, 175, 0, 48)
-contentArea.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
-contentArea.BackgroundTransparency = 0.35
-Instance.new("UICorner", contentArea).CornerRadius = UDim.new(0, 10)
-
-local pages = {}
-local tabButtons = {}
-
-local function CreateTab(tabName, iconText)
-	local btn = Instance.new("TextButton", sidebar)
-	btn.Size = UDim2.new(1, 0, 0, 36)
-	btn.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
-	btn.BackgroundTransparency = 1
-	btn.Text = ""
-	btn.AutoButtonColor = false
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-	local icon = Instance.new("TextLabel", btn)
-	icon.Size = UDim2.new(0, 24, 1, 0)
-	icon.Position = UDim2.new(0, 10, 0, 0)
-	icon.BackgroundTransparency = 1
-	icon.Text = iconText
-	icon.TextColor3 = Color3.fromRGB(180, 180, 190)
-	icon.Font = Enum.Font.GothamBold
-	icon.TextSize = 14
-
-	local lbl = Instance.new("TextLabel", btn)
-	lbl.Size = UDim2.new(1, -40, 1, 0)
-	lbl.Position = UDim2.new(0, 38, 0, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = tabName
-	lbl.TextColor3 = Color3.fromRGB(180, 180, 190)
-	lbl.Font = Enum.Font.GothamMedium
-	lbl.TextSize = 13
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-
-	local page = Instance.new("ScrollingFrame", contentArea)
-	page.Size = UDim2.new(1, -20, 1, -20)
-	page.Position = UDim2.new(0, 10, 0, 10)
-	page.BackgroundTransparency = 1
-	page.ScrollBarThickness = 2
-	page.CanvasSize = UDim2.new(0, 0, 0, 0)
-	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	page.BorderSizePixel = 0
-	page.Visible = false
-
-	local pLayout = Instance.new("UIListLayout", page)
-	pLayout.Padding = UDim.new(0, 8)
-
-	tabButtons[tabName] = {btn = btn, lbl = lbl, icon = icon}
-	pages[tabName] = page
-
-	btn.MouseButton1Click:Connect(function()
-		for name, p in pairs(pages) do
-			p.Visible = (name == tabName)
-			local t = tabButtons[name]
-			Tween(t.btn, {BackgroundTransparency = (name == tabName) and 0.2 or 1}, 0.15)
-			t.lbl.TextColor3 = (name == tabName) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
-			t.icon.TextColor3 = (name == tabName) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
-		end
-	end)
-
-	return page
-end
-
-local function AddInfoCard(parent, titleStr, descStr)
-	local card = Instance.new("Frame", parent)
-	card.Size = UDim2.new(1, 0, 0, 62)
-	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	card.BackgroundTransparency = 0.25
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-	local t = Instance.new("TextLabel", card)
-	t.Size = UDim2.new(1, -24, 0, 20)
-	t.Position = UDim2.new(0, 14, 0, 10)
-	t.BackgroundTransparency = 1
-	t.Text = titleStr
-	t.TextColor3 = Color3.fromRGB(245, 245, 250)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 14
-	t.TextXAlignment = Enum.TextXAlignment.Left
-
-	local d = Instance.new("TextLabel", card)
-	d.Size = UDim2.new(1, -24, 0, 18)
-	d.Position = UDim2.new(0, 14, 0, 32)
-	d.BackgroundTransparency = 1
-	d.Text = descStr
-	d.TextColor3 = Color3.fromRGB(170, 170, 180)
-	d.Font = Enum.Font.Gotham
-	d.TextSize = 12
-	d.TextXAlignment = Enum.TextXAlignment.Left
-	return d
-end
-
-local function AddKeybindCard(parent, titleStr, descStr)
-	local card = Instance.new("Frame", parent)
-	card.Size = UDim2.new(1, 0, 0, 62)
-	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	card.BackgroundTransparency = 0.25
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-	local t = Instance.new("TextLabel", card)
-	t.Size = UDim2.new(1, -120, 0, 20)
-	t.Position = UDim2.new(0, 14, 0, 10)
-	t.BackgroundTransparency = 1
-	t.Text = titleStr
-	t.TextColor3 = Color3.fromRGB(245, 245, 250)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 14
-	t.TextXAlignment = Enum.TextXAlignment.Left
-
-	local d = Instance.new("TextLabel", card)
-	d.Size = UDim2.new(1, -120, 0, 18)
-	d.Position = UDim2.new(0, 14, 0, 32)
-	d.BackgroundTransparency = 1
-	d.Text = descStr
-	d.TextColor3 = Color3.fromRGB(170, 170, 180)
-	d.Font = Enum.Font.Gotham
-	d.TextSize = 12
-	d.TextXAlignment = Enum.TextXAlignment.Left
-
-	local keyBtn = Instance.new("TextButton", card)
-	keyBtn.Size = UDim2.new(0, 95, 0, 30)
-	keyBtn.Position = UDim2.new(1, -108, 0.5, -15)
-	keyBtn.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-	keyBtn.Text = toggleKey.Name
-	keyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	keyBtn.Font = Enum.Font.GothamBold
-	keyBtn.TextSize = 12
-	Instance.new("UICorner", keyBtn).CornerRadius = UDim.new(0, 6)
-
-	keyBtn.MouseButton1Click:Connect(function()
-		isBindingKey = true
-		keyBtn.Text = "키 입력 대기..."
-		keyBtn.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
-	end)
-
-	return keyBtn
-end
-
-local function AddSliderCard(parent, titleStr, minVal, maxVal, defaultVal, callback)
-	local card = Instance.new("Frame", parent)
-	card.Size = UDim2.new(1, 0, 0, 48)
-	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	card.BackgroundTransparency = 0.25
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-	local t = Instance.new("TextLabel", card)
-	t.Size = UDim2.new(0, 120, 1, 0)
-	t.Position = UDim2.new(0, 14, 0, 0)
-	t.BackgroundTransparency = 1
-	t.Text = titleStr
-	t.TextColor3 = Color3.fromRGB(240, 240, 245)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 13
-	t.TextXAlignment = Enum.TextXAlignment.Left
-
-	local valLabel = Instance.new("TextLabel", card)
-	valLabel.Size = UDim2.new(0, 36, 1, 0)
-	valLabel.Position = UDim2.new(1, -175, 0, 0)
-	valLabel.BackgroundTransparency = 1
-	valLabel.Text = tostring(defaultVal)
-	valLabel.TextColor3 = Color3.fromRGB(180, 180, 190)
-	valLabel.Font = Enum.Font.GothamMedium
-	valLabel.TextSize = 13
-	valLabel.TextXAlignment = Enum.TextXAlignment.Right
-
-	local track = Instance.new("TextButton", card)
-	track.Size = UDim2.new(0, 115, 0, 4)
-	track.Position = UDim2.new(1, -130, 0.5, -2)
-	track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
-	track.Text = ""
-	track.AutoButtonColor = false
-	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-	local initPct = (defaultVal - minVal) / (maxVal - minVal)
-	local fill = Instance.new("Frame", track)
-	fill.Size = UDim2.new(initPct, 0, 1, 0)
-	fill.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
-	fill.BorderSizePixel = 0
-	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-	local knob = Instance.new("Frame", track)
-	knob.Size = UDim2.new(0, 14, 0, 14)
-	knob.Position = UDim2.new(initPct, -7, 0.5, -7)
-	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-	local sliding = false
-	local function update(input)
-		local pct = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-		local val = math.floor(minVal + (maxVal - minVal) * pct)
-		valLabel.Text = tostring(val)
-		fill.Size = UDim2.new(pct, 0, 1, 0)
-		knob.Position = UDim2.new(pct, -7, 0.5, -7)
-		if callback then callback(val) end
+holdConnection(UserInputService.InputBegan:Connect(function(input)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
 	end
-
-	track.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			sliding = true
-			update(input)
-		end
-	end)
-
-	Services.Input.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			sliding = false
-		end
-	end)
-
-	Services.Input.InputChanged:Connect(function(input)
-		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			update(input)
-		end
-	end)
-end
-
-local function AddToggleCard(parent, titleStr, descStr, callback)
-	local state = false
-	local card = Instance.new("TextButton", parent)
-	card.Size = UDim2.new(1, 0, 0, descStr and 56 or 48)
-	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	card.BackgroundTransparency = 0.25
-	card.Text = ""
-	card.AutoButtonColor = false
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-	local t = Instance.new("TextLabel", card)
-	t.Size = UDim2.new(1, -80, 0, 20)
-	t.Position = UDim2.new(0, 14, 0, descStr and 8 or 14)
-	t.BackgroundTransparency = 1
-	t.Text = titleStr
-	t.TextColor3 = Color3.fromRGB(240, 240, 245)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 13
-	t.TextXAlignment = Enum.TextXAlignment.Left
-
-	if descStr then
-		local d = Instance.new("TextLabel", card)
-		d.Size = UDim2.new(1, -80, 0, 16)
-		d.Position = UDim2.new(0, 14, 0, 30)
-		d.BackgroundTransparency = 1
-		d.Text = descStr
-		d.TextColor3 = Color3.fromRGB(160, 160, 170)
-		d.Font = Enum.Font.Gotham
-		d.TextSize = 11
-		d.TextXAlignment = Enum.TextXAlignment.Left
-	end
-
-	local pill = Instance.new("Frame", card)
-	pill.Size = UDim2.new(0, 42, 0, 22)
-	pill.Position = UDim2.new(1, -56, 0.5, -11)
-	pill.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
-	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
-
-	local dot = Instance.new("Frame", pill)
-	dot.Size = UDim2.new(0, 16, 0, 16)
-	dot.Position = UDim2.new(0, 3, 0.5, -8)
-	dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
-	card.MouseButton1Click:Connect(function()
-		state = not state
-		Tween(pill, {BackgroundColor3 = state and Color3.fromRGB(230, 230, 240) or Color3.fromRGB(65, 65, 75)}, 0.18)
-		Tween(dot, {
-			Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
-			BackgroundColor3 = state and Color3.fromRGB(25, 25, 30) or Color3.fromRGB(255, 255, 255)
-		}, 0.18)
-		if callback then callback(state) end
-	end)
-end
-
-local function AddPlayerTPCard(parent)
-	local selectedPlayer = nil
-	local card = Instance.new("Frame", parent)
-	card.Size = UDim2.new(1, 0, 0, 92)
-	card.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	card.BackgroundTransparency = 0.25
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-	local t = Instance.new("TextLabel", card)
-	t.Size = UDim2.new(1, -24, 0, 20)
-	t.Position = UDim2.new(0, 14, 0, 8)
-	t.BackgroundTransparency = 1
-	t.Text = "Player Teleport"
-	t.TextColor3 = Color3.fromRGB(240, 240, 245)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 13
-	t.TextXAlignment = Enum.TextXAlignment.Left
-
-	local selectBtn = Instance.new("TextButton", card)
-	selectBtn.Size = UDim2.new(1, -110, 0, 32)
-	selectBtn.Position = UDim2.new(0, 14, 0, 44)
-	selectBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 56)
-	selectBtn.Text = "플레이어 선택 (클릭)"
-	selectBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
-	selectBtn.Font = Enum.Font.GothamMedium
-	selectBtn.TextSize = 12
-	Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 6)
-
-	local tpBtn = Instance.new("TextButton", card)
-	tpBtn.Size = UDim2.new(0, 76, 0, 32)
-	tpBtn.Position = UDim2.new(1, -90, 0, 44)
-	tpBtn.BackgroundColor3 = Color3.fromRGB(70, 110, 230)
-	tpBtn.Text = "이동 (TP)"
-	tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	tpBtn.Font = Enum.Font.GothamBold
-	tpBtn.TextSize = 12
-	Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
-
-	local idx = 0
-	selectBtn.MouseButton1Click:Connect(function()
-		local list = {}
-		for _, p in ipairs(Services.Players:GetPlayers()) do
-			if p ~= Client then
-				table.insert(list, p)
-			end
-		end
-		if #list == 0 then
-			selectedPlayer = nil
-			selectBtn.Text = "다른 플레이어 없음"
+	if input.KeyCode == Enum.KeyCode.F then
+		if UserInputService:GetFocusedTextBox() then
 			return
 		end
-		idx = (idx % #list) + 1
-		selectedPlayer = list[idx]
-		selectBtn.Text = selectedPlayer.DisplayName .. " (@" .. selectedPlayer.Name .. ")"
-	end)
+		toggleMode(Hub.selected)
+	end
+end))
 
-	tpBtn.MouseButton1Click:Connect(function()
-		if selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart") then
-			if Client.Character and Client.Character:FindFirstChild("HumanoidRootPart") then
-				Client.Character.HumanoidRootPart.CFrame = selectedPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0, 0, 3)
-			end
-		end
-	end)
+holdConnection(RunService.RenderStepped:Connect(function(dt)
+	local mode = Hub.active
+	if not mode then
+		return
+	end
+	local ok, err = pcall(mode.Step, mode, math.min(dt, 0.1))
+	if not ok then
+		warn("FlyHub: " .. mode.name .. " step failed: " .. tostring(err))
+		stopActive()
+	end
+end))
+
+shutdown = function()
+	stopActive()
+	dropConnections()
+	gui:Destroy()
 end
 
-local aboutPage = CreateTab("About", "ⓘ")
-local playerPage = CreateTab("Player", "👤")
-local aimPage = CreateTab("Aim Training", "◎")
-local ragebotPage = CreateTab("Ragebot", "⚡")
+refreshUI()
 
-AddInfoCard(ragebotPage, "NPC Practice", "NPC 연습용 설정 페이지입니다")
-AddInfoCard(ragebotPage, "Target Filter", "FOV 원 안의 NPC만 선택하며 플레이어는 제외합니다")
-AddInfoCard(ragebotPage, "FOV Settings", "Ragebot 또는 Aim Training 탭에서 반경을 설정할 수 있습니다")
-AddInfoCard(ragebotPage, "Status", "현재 탭에는 설정 UI만 있으며 자동 공격 기능은 포함되지 않습니다")
-
-
-local keyInfoDesc = AddInfoCard(aboutPage, "Controls", "Press " .. toggleKey.Name .. " key to show/hide the GUI")
-local bindButton = AddKeybindCard(aboutPage, "UI Toggle Keybind", "버튼을 누른 뒤 원하는 키보드를 누르세요")
-
-local targetSpeed = 16
-local speedModified = false
-local infJumpEnabled = false
-local clickTpEnabled = false
-local flyEnabled = false
-local flySpeed = 60
-AddSliderCard(playerPage, "WalkSpeed", 16, 200, 16, function(val)
-	targetSpeed = val
-	speedModified = true
-	if Client.Character and Client.Character:FindFirstChildOfClass("Humanoid") then
-		Client.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = val
-	end
-end)
-
-AddToggleCard(playerPage, "Infinite Jump", "공중에서도 제한 없이 점프합니다", function(state)
-	infJumpEnabled = state
-end)
-
-AddToggleCard(playerPage, "Click TP (Ctrl + Click)", "Ctrl 키를 누른 채 마우스 클릭 위치로 이동", function(state)
-	clickTpEnabled = state
-end)
-
-local function setFlyEnabled(state)
-	flyEnabled = state
-	local char = Client.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if state and hum and hrp then
-		hum.PlatformStand = true
-		local oldGyro = hrp:FindFirstChild("AetherFlyGyro")
-		local oldVelocity = hrp:FindFirstChild("AetherFlyVel")
-		if oldGyro then oldGyro:Destroy() end
-		if oldVelocity then oldVelocity:Destroy() end
-
-		local bg = Instance.new("BodyGyro", hrp)
-		bg.Name = "AetherFlyGyro"
-		bg.P = 9e4
-		bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-		bg.CFrame = hrp.CFrame
-		local bv = Instance.new("BodyVelocity", hrp)
-		bv.Name = "AetherFlyVel"
-		bv.Velocity = Vector3.new(0, 0, 0)
-		bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-	else
-		if hum then hum.PlatformStand = false end
-		if hrp then
-			if hrp:FindFirstChild("AetherFlyGyro") then hrp.AetherFlyGyro:Destroy() end
-			if hrp:FindFirstChild("AetherFlyVel") then hrp.AetherFlyVel:Destroy() end
-		end
-	end
-end
-
-AddToggleCard(playerPage, "Fly", "WASD, Space(상승), LeftControl(하강) 비행", function(state)
-	setFlyEnabled(state)
-end)
-
-local flyKeyCard = Instance.new("Frame", playerPage)
-flyKeyCard.Size = UDim2.new(1, 0, 0, 62)
-flyKeyCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-flyKeyCard.BackgroundTransparency = 0.25
-Instance.new("UICorner", flyKeyCard).CornerRadius = UDim.new(0, 8)
-
-local flyKeyTitle = Instance.new("TextLabel", flyKeyCard)
-flyKeyTitle.Size = UDim2.new(1, -120, 0, 20)
-flyKeyTitle.Position = UDim2.new(0, 14, 0, 10)
-flyKeyTitle.BackgroundTransparency = 1
-flyKeyTitle.Text = "Fly Toggle Key"
-flyKeyTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
-flyKeyTitle.Font = Enum.Font.GothamBold
-flyKeyTitle.TextSize = 14
-flyKeyTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-local flyKeyDesc = Instance.new("TextLabel", flyKeyCard)
-flyKeyDesc.Size = UDim2.new(1, -120, 0, 18)
-flyKeyDesc.Position = UDim2.new(0, 14, 0, 32)
-flyKeyDesc.BackgroundTransparency = 1
-flyKeyDesc.Text = "원하는 키를 지정해 비행을 켜고 끕니다"
-flyKeyDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
-flyKeyDesc.Font = Enum.Font.Gotham
-flyKeyDesc.TextSize = 12
-flyKeyDesc.TextXAlignment = Enum.TextXAlignment.Left
-
-local flyKeyButton = Instance.new("TextButton", flyKeyCard)
-flyKeyButton.Size = UDim2.new(0, 95, 0, 30)
-flyKeyButton.Position = UDim2.new(1, -108, 0.5, -15)
-flyKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-flyKeyButton.Text = flyToggleKey.Name
-flyKeyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-flyKeyButton.Font = Enum.Font.GothamBold
-flyKeyButton.TextSize = 12
-Instance.new("UICorner", flyKeyButton).CornerRadius = UDim.new(0, 6)
-
-flyKeyButton.MouseButton1Click:Connect(function()
-	isBindingFlyKey = true
-	flyKeyButton.Text = "키 입력 대기..."
-	flyKeyButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
-end)
-
-
-
-
-AddSliderCard(playerPage, "Fly Speed", 20, 250, 60, function(val)
-	flySpeed = val
-end)
-
--- Aim Training: FOV 범위 안의 NPC를 카메라로 부드럽게 추적합니다.
-local aimFovSize = 180
-local aimFovVisible = false
-local aimNpcLockEnabled = false
-local aimSmoothness = 0.18
-
-local aimFovCircle = Instance.new("Frame")
-aimFovCircle.Name = "AimTrainingFOV"
-aimFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
-aimFovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
-aimFovCircle.Size = UDim2.fromOffset(aimFovSize * 2, aimFovSize * 2)
-aimFovCircle.BackgroundTransparency = 1
-aimFovCircle.BorderSizePixel = 0
-aimFovCircle.Visible = false
-aimFovCircle.ZIndex = 20
-aimFovCircle.Parent = rootGui
-
--- The Ragebot page exposes the same NPC-training FOV setting.
--- Both sliders update the same radius and circle size.
-AddInfoCard(ragebotPage, "NPC FOV Control", "이 설정은 Aim Training 탭과 동일하게 적용됩니다")
-AddSliderCard(ragebotPage, "Ragebot FOV", 50, 800, aimFovSize, function(value)
-    aimFovSize = value
-    aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
-end)
-AddInfoCard(ragebotPage, "Range", "최소 50 / 최대 800")
-
-local aimFovCorner = Instance.new("UICorner")
-aimFovCorner.CornerRadius = UDim.new(1, 0)
-aimFovCorner.Parent = aimFovCircle
-
-local aimFovStroke = Instance.new("UIStroke")
-aimFovStroke.Color = Color3.fromRGB(90, 190, 255)
-aimFovStroke.Thickness = 2
-aimFovStroke.Transparency = 0.12
-aimFovStroke.Parent = aimFovCircle
-
-local aimFovInfo = AddInfoCard(
-    aimPage,
-    "NPC Aim Training",
-    "FOV 원 안의 가장 가까운 NPC를 카메라로 추적합니다"
-)
-
-AddToggleCard(aimPage, "NPC Camera Lock", "원이 켜지면 가장 가까운 NPC를 카메라가 따라갑니다", function(state)
-    aimFovVisible = state
-    aimFovCircle.Visible = state
-    aimNpcLockEnabled = state
-end)
-
-AddSliderCard(aimPage, "FOV Radius (MAX 800)", 50, 800, 180, function(value)
-    aimFovSize = value
-    aimFovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
-end)
-
-AddSliderCard(aimPage, "FOV Thickness", 1, 6, 2, function(value)
-    aimFovStroke.Thickness = value
-end)
-
-AddInfoCard(
-    aimPage,
-    "Targeting",
-    "Humanoid가 있는 NPC만 추적하며 플레이어는 제외합니다"
-)
-
-
--- Aim overlay keybind: 이 키로 FOV 표시를 켜고 끕니다.
-local aimKeyCard = Instance.new("Frame", aimPage)
-aimKeyCard.Size = UDim2.new(1, 0, 0, 62)
-aimKeyCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-aimKeyCard.BackgroundTransparency = 0.25
-Instance.new("UICorner", aimKeyCard).CornerRadius = UDim.new(0, 8)
-
-local aimKeyTitle = Instance.new("TextLabel", aimKeyCard)
-aimKeyTitle.Size = UDim2.new(1, -120, 0, 20)
-aimKeyTitle.Position = UDim2.new(0, 14, 0, 10)
-aimKeyTitle.BackgroundTransparency = 1
-aimKeyTitle.Text = "Aim Overlay Toggle Key"
-aimKeyTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
-aimKeyTitle.Font = Enum.Font.GothamBold
-aimKeyTitle.TextSize = 14
-aimKeyTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-local aimKeyDesc = Instance.new("TextLabel", aimKeyCard)
-aimKeyDesc.Size = UDim2.new(1, -120, 0, 18)
-aimKeyDesc.Position = UDim2.new(0, 14, 0, 32)
-aimKeyDesc.BackgroundTransparency = 1
-aimKeyDesc.Text = "지정한 키로 FOV 원을 켜고 끕니다"
-aimKeyDesc.TextColor3 = Color3.fromRGB(170, 170, 180)
-aimKeyDesc.Font = Enum.Font.Gotham
-aimKeyDesc.TextSize = 12
-aimKeyDesc.TextXAlignment = Enum.TextXAlignment.Left
-
-local aimKeyButton = Instance.new("TextButton", aimKeyCard)
-aimKeyButton.Size = UDim2.new(0, 95, 0, 30)
-aimKeyButton.Position = UDim2.new(1, -108, 0.5, -15)
-aimKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-aimKeyButton.Text = aimToggleKey.Name
-aimKeyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-aimKeyButton.Font = Enum.Font.GothamBold
-aimKeyButton.TextSize = 12
-Instance.new("UICorner", aimKeyButton).CornerRadius = UDim.new(0, 6)
-
-aimKeyButton.MouseButton1Click:Connect(function()
-    isBindingAimKey = true
-    aimKeyButton.Text = "키 입력 대기..."
-    aimKeyButton.BackgroundColor3 = Color3.fromRGB(80, 110, 220)
-end)
-
--- 미리 정한 색상 중에서 FOV 원 색상을 선택합니다.
-local aimColors = {
-    {name = "Blue", color = Color3.fromRGB(90, 190, 255)},
-    {name = "Red", color = Color3.fromRGB(255, 90, 90)},
-    {name = "Green", color = Color3.fromRGB(90, 230, 140)},
-    {name = "Purple", color = Color3.fromRGB(185, 110, 255)},
-    {name = "Yellow", color = Color3.fromRGB(255, 220, 90)},
-    {name = "White", color = Color3.fromRGB(245, 245, 245)}
-}
-local aimColorIndex = 1
-
-local aimColorCard = Instance.new("Frame", aimPage)
-aimColorCard.Size = UDim2.new(1, 0, 0, 62)
-aimColorCard.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-aimColorCard.BackgroundTransparency = 0.25
-Instance.new("UICorner", aimColorCard).CornerRadius = UDim.new(0, 8)
-
-local aimColorTitle = Instance.new("TextLabel", aimColorCard)
-aimColorTitle.Size = UDim2.new(1, -120, 0, 20)
-aimColorTitle.Position = UDim2.new(0, 14, 0, 10)
-aimColorTitle.BackgroundTransparency = 1
-aimColorTitle.Text = "FOV Circle Color"
-aimColorTitle.TextColor3 = Color3.fromRGB(245, 245, 250)
-aimColorTitle.Font = Enum.Font.GothamBold
-aimColorTitle.TextSize = 14
-aimColorTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-local aimColorButton = Instance.new("TextButton", aimColorCard)
-aimColorButton.Size = UDim2.new(0, 95, 0, 30)
-aimColorButton.Position = UDim2.new(1, -108, 0.5, -15)
-aimColorButton.BackgroundColor3 = aimColors[aimColorIndex].color
-aimColorButton.Text = aimColors[aimColorIndex].name
-aimColorButton.TextColor3 = Color3.fromRGB(20, 20, 24)
-aimColorButton.Font = Enum.Font.GothamBold
-aimColorButton.TextSize = 12
-Instance.new("UICorner", aimColorButton).CornerRadius = UDim.new(0, 6)
-
-aimColorButton.MouseButton1Click:Connect(function()
-    aimColorIndex = (aimColorIndex % #aimColors) + 1
-    local selected = aimColors[aimColorIndex]
-    aimFovStroke.Color = selected.color
-    aimColorButton.BackgroundColor3 = selected.color
-    aimColorButton.Text = selected.name
-end)
-
-
--- player-only sticky camera lock.
--- Keep the current target even if mouse movement makes it leave the FOV.
--- Only search for a new target when there is no valid locked NPC.
-local targetValid = aimCachedTarget
-    and aimCachedTarget.Parent
-    and aimCachedTarget:IsDescendantOf(workspace)
-local aimScanElapsed = 0
-local aimCachedTarget = nil
-
-Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
-    if not rootGui or not rootGui.Parent then
-        Services.Run:UnbindFromRenderStep("NPC_Aim_Lock")
-        return
-    end
-
-    if not aimNpcLockEnabled then
-        aimCachedTarget = nil
-        aimScanElapsed = 0
-        return
-    end
-
-    local camera = workspace.CurrentCamera
-    if not camera then
-        aimCachedTarget = nil
-        return
-    end
-
-    -- Keep the current target even if mouse movement makes it leave the FOV.
-    -- Only search for a new target when there is no valid locked NPC.
-    local targetValid = aimCachedTarget
-        and aimCachedTarget.Parent
-        and aimCachedTarget:IsDescendantOf(workspace)
-
-  -- player-only sticky camera lock.
--- A target is acquired only while it is inside the FOV circle.
--- Once acquired, it remains locked until the NPC is removed or defeated.
-local aimScanElapsed = 0
-local aimCachedTarget = nil
-
-Services.Run:BindToRenderStep("NPC_Aim_Lock", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
-    if not rootGui or not rootGui.Parent then
-        Services.Run:UnbindFromRenderStep("NPC_Aim_Lock")
-        return
-    end
-
-    if not aimNpcLockEnabled then
-        aimCachedTarget = nil
-        aimScanElapsed = 0
-        return
-    end
-
-    local camera = workspace.CurrentCamera
-    if not camera then
-        aimCachedTarget = nil
-        return
-    end
-
-    -- Keep the current target even if mouse movement makes it leave the FOV.
-    -- Only search for a new target when there is no valid locked NPC.
-    local targetValid = aimCachedTarget
-        and aimCachedTarget.Parent
-        and aimCachedTarget:IsDescendantOf(workspace)
-
-    if targetValid then
-        local model = aimCachedTarget:FindFirstAncestorOfClass("Model")
-        local humanoid = model and model:FindFirstChildOfClass("Humanoid")
-        targetValid = humanoid ~= nil
-            and humanoid.Health > 0
-            and Services.Players:GetPlayerFromCharacter(model) ~= nil
-            and model ~= Services.Players.LocalPlayer.Character
-    end
-
-    if not targetValid then
-        aimCachedTarget = nil
-        aimScanElapsed += deltaTime
-
-    if not targetValid then
-        aimCachedTarget = nil
-        aimScanElapsed += deltaTime
-
-        if aimScanElapsed >= 0.05 then
-            aimScanElapsed = 0
-            local viewport = camera.ViewportSize
-            local screenCenter = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
-            local bestPart = nil
-            local bestScreenDistance = aimFovSize
-
-            for _, object in ipairs(workspace:GetDescendants()) do
-               if object:IsA("Model") and Services.Players:GetPlayerFromCharacter(object) then
-                    local humanoid = object:FindFirstChildOfClass("Humanoid")
-                    local rootPart = object:FindFirstChild("HumanoidRootPart")
-
-                    if humanoid and humanoid.Health > 0 and rootPart then
-                        local targetPart = object:FindFirstChild("Head") or rootPart
-                        local screenPoint, onScreen = camera:WorldToViewportPoint(targetPart.Position)
-
-                        if onScreen and screenPoint.Z > 0 then
-                            local screenPosition = Vector2.new(screenPoint.X, screenPoint.Y)
-                            local distanceFromCenter = (screenPosition - screenCenter).Magnitude
-
-                            if distanceFromCenter <= aimFovSize
-                                and distanceFromCenter < bestScreenDistance then
-                                bestScreenDistance = distanceFromCenter
-                                bestPart = targetPart
-                            end
-                        end
-                    end
-                end
-            end
-
-            aimCachedTarget = bestPart
-        end
-    end
-
-    if aimCachedTarget and aimCachedTarget.Parent then
-        camera.CFrame = CFrame.lookAt(camera.CFrame.Position, aimCachedTarget.Position)
-    end
-end)
-
-AddPlayerTPCard(playerPage)
-
-local mainLoop
-mainLoop = Services.Run.Heartbeat:Connect(function()
-	if not rootGui or not rootGui.Parent then
-		mainLoop:Disconnect()
-
-		local char = Client.Character
-		if char then
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if hum then
-				hum.PlatformStand = false
-				hum:MoveTo(char:GetPivot().Position)
-			end
-			if hrp then
-				if hrp:FindFirstChild("AetherFlyGyro") then
-					hrp.AetherFlyGyro:Destroy()
-				end
-				if hrp:FindFirstChild("AetherFlyVel") then
-					hrp.AetherFlyVel:Destroy()
-				end
-			end
-		end
-		return
-	end
-
-	local char = Client.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-	if speedModified and hum and hum.WalkSpeed ~= targetSpeed then
-		hum.WalkSpeed = targetSpeed
-	end
-
-	if flyEnabled and hrp and hum then
-		local bg = hrp:FindFirstChild("AetherFlyGyro")
-		local bv = hrp:FindFirstChild("AetherFlyVel")
-
-		if bg and bv then
-			local cam = workspace.CurrentCamera
-			local moveDir = Vector3.zero
-
-			if Services.Input:IsKeyDown(Enum.KeyCode.W) then
-				moveDir += cam.CFrame.LookVector
-			end
-			if Services.Input:IsKeyDown(Enum.KeyCode.S) then
-				moveDir -= cam.CFrame.LookVector
-			end
-			if Services.Input:IsKeyDown(Enum.KeyCode.A) then
-				moveDir -= cam.CFrame.RightVector
-			end
-			if Services.Input:IsKeyDown(Enum.KeyCode.D) then
-				moveDir += cam.CFrame.RightVector
-			end
-			if Services.Input:IsKeyDown(Enum.KeyCode.Space) then
-				moveDir += Vector3.new(0, 1, 0)
-			end
-			if Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) then
-				moveDir -= Vector3.new(0, 1, 0)
-			end
-
-			if moveDir.Magnitude > 0 then
-				moveDir = moveDir.Unit
-			end
-
-			bv.Velocity = moveDir * flySpeed
-			bg.CFrame = cam.CFrame
-		end
-	end
-
-
-end)
-
-Services.Input.JumpRequest:Connect(function()
-	if infJumpEnabled and Client.Character then
-		local hum = Client.Character:FindFirstChildOfClass("Humanoid")
-		if hum then
-			hum:ChangeState(Enum.HumanoidStateType.Jumping)
-		end
-	end
-end)
-
-Mouse.Button1Down:Connect(function()
-	if clickTpEnabled and (Services.Input:IsKeyDown(Enum.KeyCode.LeftControl) or Services.Input:IsKeyDown(Enum.KeyCode.RightControl)) then
-		if Client.Character and Client.Character:FindFirstChild("HumanoidRootPart") and Mouse.Hit then
-			Client.Character.HumanoidRootPart.CFrame = CFrame.new(Mouse.Hit.Position + Vector3.new(0, 3, 0))
-		end
-	end
-end)
-
-Services.Input.InputBegan:Connect(function(input, gp)
-	if isBindingAimKey then
-		if input.UserInputType == Enum.UserInputType.Keyboard then
-			aimToggleKey = input.KeyCode
-			isBindingAimKey = false
-			aimKeyButton.Text = aimToggleKey.Name
-			aimKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-		end
-		return
-	end
-	if isBindingFlyKey then
-		if input.UserInputType == Enum.UserInputType.Keyboard then
-			flyToggleKey = input.KeyCode
-			isBindingFlyKey = false
-			flyKeyButton.Text = flyToggleKey.Name
-			flyKeyButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-		end
-		return
-	end
-	if isBindingKey then
-		if input.UserInputType == Enum.UserInputType.Keyboard then
-			toggleKey = input.KeyCode
-			isBindingKey = false
-			bindButton.Text = toggleKey.Name
-			bindButton.BackgroundColor3 = Color3.fromRGB(52, 52, 62)
-			keyInfoDesc.Text = "Press " .. toggleKey.Name .. " key to show/hide the GUI"
-		end
-		return
-	end
-	if not gp and input.KeyCode == toggleKey and rootGui.Parent then
-		mainFrame.Visible = not mainFrame.Visible
-	elseif not gp and input.KeyCode == flyToggleKey and rootGui.Parent then
-		setFlyEnabled(not flyEnabled)
-	elseif not gp and input.KeyCode == aimToggleKey and rootGui.Parent then
-		aimFovVisible = not aimFovVisible
-		aimFovCircle.Visible = aimFovVisible
-		aimNpcLockEnabled = aimFovVisible
-	end
-end)
-
-pages["About"].Visible = true
-tabButtons["About"].btn.BackgroundTransparency = 0.2
-tabButtons["About"].lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-tabButtons["About"].icon.TextColor3 = Color3.fromRGB(255, 255, 255)
+return Hub

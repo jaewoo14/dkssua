@@ -1,4 +1,4 @@
--- dks 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동)
+-- 제워니 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동)
 -- 조작: WASD 이동, Space 상승, Ctrl/Shift 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (둘 다 변경 가능)
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local Stats = game:GetService("Stats")
 
 local LP = Players.LocalPlayer
 
-local HUB_NAME = "dks 허브"
+local HUB_NAME = "제워니 허브"
 local HUB_VERSION = "v1.0"
 
 local WINDOW_WIDTH = 640
@@ -719,8 +719,8 @@ new("TextLabel", {
 
 local categories = {
 	{ id = "player", name = "플레이어" },
-	{ id = "ingame", name = "인게임" },
-	{ id = "main", name = "메인" },
+	{ id = "ingame", name = "똥꼬레이져" },
+	{ id = "main", name = "규윤" },
 	{ id = "hub", name = "허브 설정" },
 }
 

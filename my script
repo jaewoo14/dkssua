@@ -1,4 +1,4 @@
--- dks 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동 / 평타 연사)
+-- dks 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동)
 -- 조작: WASD 이동, Space 상승, Ctrl/Shift 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (둘 다 변경 가능)
 
 local Players = game:GetService("Players")
@@ -7,7 +7,6 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 local Stats = game:GetService("Stats")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LP = Players.LocalPlayer
 
@@ -387,67 +386,6 @@ function teleport:run()
 	myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
 	return true, target.DisplayName .. "에게 이동 완료"
 end
-
--- 기능 5: 평타 연사 (M1 쿨타임 무시)
-
-local m1 = {
-	active = false,
-	interval = 0.15,
-	nextFire = 0,
-}
-
-function m1:set(enabled)
-	self.active = enabled
-	self.nextFire = 0
-end
-
-local function getAttackRemote()
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	if not remotes then
-		return nil
-	end
-	return remotes:FindFirstChild("Attack")
-end
-
-local function getSwordName()
-	local movesets = LP:FindFirstChild("Movesets")
-	if not movesets then
-		return nil
-	end
-	for _, key in ipairs({ "Sword", "Weapon", "Moveset" }) do
-		local value = movesets:FindFirstChild(key)
-		if value and type(value.Value) == "string" and value.Value ~= "" then
-			return value.Value
-		end
-	end
-	return nil
-end
-
-onFrame(function()
-	if not m1.active then
-		return
-	end
-	local character = LP.Character
-	if character then
-		local busy = character:FindFirstChild("Busy")
-		if busy then
-			busy:Destroy()
-		end
-	end
-	local sword = getSwordName()
-	if not sword then
-		return
-	end
-	local now = os.clock()
-	if now < m1.nextFire then
-		return
-	end
-	m1.nextFire = now + m1.interval
-	local attack = getAttackRemote()
-	if attack then
-		attack:FireServer("M1", sword, UserInputService:IsKeyDown(Enum.KeyCode.Space))
-	end
-end)
 
 -- 이전 GUI 정리
 
@@ -1257,16 +1195,6 @@ local function buildPlayerPanel(panel)
 	end)
 
 	createTeleportCard(scroll, 5)
-
-	createToggleCard(scroll, 6, "평타 연사", "M1 쿨타임 무시 · Attack 리모트 직접 연사", function(enabled)
-		m1:set(enabled)
-	end)
-
-	createSliderCard(scroll, 7, "평타 간격", "평타 연사 발사 간격 (기본 0.15초)", 5, 100, 15, function(value)
-		return string.format("%.2f초", value / 100)
-	end, function(value)
-		m1.interval = value / 100
-	end)
 end
 
 local function buildHubPanel(panel)
@@ -1441,7 +1369,6 @@ end))
 shutdown = function()
 	fly:set(false)
 	noclip:set(false)
-	m1:set(false)
 	speed:reset()
 	running = false
 	dropConnections()

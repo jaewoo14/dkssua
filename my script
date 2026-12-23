@@ -181,6 +181,9 @@ local keyCapture = nil
 local keybindButtons = {}
 local setFlyToggle
 local toggleWindow
+local setWindowVisible
+local setHubVisibleToggle
+local toggleCollapse
 
 local function keyLabel(keyCode)
 	local text = tostring(keyCode)
@@ -431,14 +434,23 @@ round(window, 14)
 outline(window, Theme.Stroke, 1, 0.25)
 
 local windowVisible = true
+local windowCollapsed = false
+local minimizeButton
 
-toggleWindow = function()
-	windowVisible = not windowVisible
-	window.Visible = windowVisible
-	if not windowVisible then
+setWindowVisible = function(visible)
+	windowVisible = visible
+	window.Visible = visible
+	if setHubVisibleToggle then
+		setHubVisibleToggle(visible, false)
+	end
+	if not visible then
 		keyCapture = nil
 		renderAllKeybinds()
 	end
+end
+
+toggleWindow = function()
+	setWindowVisible(not windowVisible)
 end
 
 -- 타이틀바
@@ -503,7 +515,7 @@ new("TextLabel", {
 
 local pingBars = {}
 local pingBarContainer = new("Frame", {
-	Position = UDim2.new(1, -172, 0.5, -8),
+	Position = UDim2.new(1, -208, 0.5, -8),
 	Size = UDim2.fromOffset(18, 16),
 	BackgroundTransparency = 1,
 	Parent = titleBar,
@@ -521,7 +533,7 @@ for index, height in ipairs({ 5, 8, 11, 14 }) do
 end
 
 local pingLabel = new("TextLabel", {
-	Position = UDim2.new(1, -150, 0.5, -8),
+	Position = UDim2.new(1, -186, 0.5, -8),
 	Size = UDim2.fromOffset(64, 16),
 	BackgroundTransparency = 1,
 	Text = "· --",
@@ -533,7 +545,7 @@ local pingLabel = new("TextLabel", {
 })
 
 local avatar = new("ImageLabel", {
-	Position = UDim2.new(1, -78, 0.5, -15),
+	Position = UDim2.new(1, -112, 0.5, -15),
 	Size = UDim2.fromOffset(30, 30),
 	BackgroundColor3 = Theme.Accent,
 	BorderSizePixel = 0,
@@ -559,6 +571,34 @@ task.spawn(function()
 		avatar.Image = content
 		avatarInitial.Visible = false
 	end
+end)
+
+minimizeButton = new("TextButton", {
+	Position = UDim2.new(1, -70, 0.5, -13),
+	Size = UDim2.fromOffset(26, 26),
+	BackgroundColor3 = Theme.Card,
+	BackgroundTransparency = 0.35,
+	BorderSizePixel = 0,
+	Text = "-",
+	TextColor3 = Theme.Muted,
+	Font = Enum.Font.GothamBold,
+	TextSize = 16,
+	AutoButtonColor = false,
+	Parent = titleBar,
+})
+round(minimizeButton, 8)
+minimizeButton.MouseEnter:Connect(function()
+	minimizeButton.BackgroundColor3 = Theme.Accent
+	minimizeButton.BackgroundTransparency = 0.2
+	minimizeButton.TextColor3 = Color3.new(1, 1, 1)
+end)
+minimizeButton.MouseLeave:Connect(function()
+	minimizeButton.BackgroundColor3 = Theme.Card
+	minimizeButton.BackgroundTransparency = 0.35
+	minimizeButton.TextColor3 = Theme.Muted
+end)
+minimizeButton.MouseButton1Click:Connect(function()
+	toggleCollapse()
 end)
 
 local closeButton = new("TextButton", {
@@ -630,6 +670,19 @@ local bodyFrame = new("Frame", {
 	Parent = window,
 })
 
+toggleCollapse = function()
+	windowCollapsed = not windowCollapsed
+	if windowCollapsed then
+		window.Size = UDim2.fromOffset(WINDOW_WIDTH, TITLE_HEIGHT)
+		bodyFrame.Visible = false
+		minimizeButton.Text = "+"
+	else
+		window.Size = UDim2.fromOffset(WINDOW_WIDTH, WINDOW_HEIGHT)
+		bodyFrame.Visible = true
+		minimizeButton.Text = "-"
+	end
+end
+
 local sidebar = new("Frame", {
 	Name = "Sidebar",
 	Position = UDim2.fromOffset(12, 12),
@@ -668,6 +721,7 @@ local categories = {
 	{ id = "player", name = "플레이어" },
 	{ id = "ingame", name = "인게임" },
 	{ id = "main", name = "메인" },
+	{ id = "hub", name = "허브 설정" },
 }
 
 local categoryTabs = {}
@@ -769,7 +823,7 @@ local function createCardHeader(card, title, description)
 	})
 end
 
-local function createToggleCard(parent, order, title, description, onChanged, height)
+local function createToggleCard(parent, order, title, description, onChanged, height, initialState)
 	local card = createCard(parent, order, height or 56)
 	createCardHeader(card, title, description)
 
@@ -793,7 +847,7 @@ local function createToggleCard(parent, order, title, description, onChanged, he
 	})
 	round(knob, 9)
 
-	local state = false
+	local state = initialState == true
 
 	local function render(instant)
 		local switchColor = state and Theme.Accent or Theme.Stroke
@@ -1072,7 +1126,7 @@ end
 
 -- 패널 빌더
 
-local function buildPlayerPanel(panel)
+local function createPanelScroll(panel)
 	local scroll = new("ScrollingFrame", {
 		Position = UDim2.fromOffset(0, 40),
 		Size = UDim2.new(1, 0, 1, -40),
@@ -1090,6 +1144,11 @@ local function buildPlayerPanel(panel)
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = scroll,
 	})
+	return scroll
+end
+
+local function buildPlayerPanel(panel)
+	local scroll = createPanelScroll(panel)
 
 	local flyCard, setFlyState = createToggleCard(scroll, 1, "플라이", "카메라 기준 비행 · 토글 키로 켜기/끄기", function(enabled)
 		fly:set(enabled)
@@ -1138,26 +1197,15 @@ local function buildPlayerPanel(panel)
 	createTeleportCard(scroll, 5)
 end
 
-local function buildMainPanel(panel)
-	local scroll = new("ScrollingFrame", {
-		Position = UDim2.fromOffset(0, 40),
-		Size = UDim2.new(1, 0, 1, -40),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = Theme.Stroke,
-		CanvasSize = UDim2.new(0, 0, 0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		Parent = panel,
-	})
-	new("UIListLayout", {
-		Padding = UDim.new(0, 10),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Parent = scroll,
-	})
+local function buildHubPanel(panel)
+	local scroll = createPanelScroll(panel)
 
-	local card = createCard(scroll, 1, 56)
+	local _, setVisibleState = createToggleCard(scroll, 1, "허브 창 표시", "끄면 허브 창 숨김 · 토글 키로 다시 표시", function(enabled)
+		setWindowVisible(enabled)
+	end, 56, true)
+	setHubVisibleToggle = setVisibleState
+
+	local card = createCard(scroll, 2, 56)
 	createCardHeader(card, "허브 토글 키", "허브 창 보이기 / 숨기기")
 	makeKeybindButton(card, "hub", Vector2.new(1, 0.5), UDim2.new(1, -14, 0.5, 0), UDim2.fromOffset(120, 24))
 end
@@ -1196,8 +1244,8 @@ getPanel = function(id)
 
 	if id == "player" then
 		buildPlayerPanel(panel)
-	elseif id == "main" then
-		buildMainPanel(panel)
+	elseif id == "hub" then
+		buildHubPanel(panel)
 	else
 		new("TextLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),

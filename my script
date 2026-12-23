@@ -1,5 +1,5 @@
--- dks 허브: 플레이어 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동)
--- 조작: WASD 이동, Space 상승, Ctrl/Shift 하강, UI 토글
+-- 주언 허브: 플레이어 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / 클릭 순간이동)
+-- 조작: WASD 이동, Space 상승, Ctrl/Shift 하강, 우측 Shift 플라이 토글(변경 가능), UI 토글
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,7 +10,7 @@ local Stats = game:GetService("Stats")
 
 local LP = Players.LocalPlayer
 
-local HUB_NAME = "dks 허브"
+local HUB_NAME = "주언 허브"
 local HUB_VERSION = "v1.0"
 
 local WINDOW_WIDTH = 640
@@ -170,6 +170,36 @@ local function getMoveVector()
 	return direction, math.clamp(vertical, -1, 1)
 end
 
+-- 키 설정
+
+local keybinds = {
+	fly = Enum.KeyCode.RightShift,
+}
+
+local keyCapture = nil
+local flyKeyButton
+local setFlyToggle
+
+local function keyLabel(keyCode)
+	local text = tostring(keyCode)
+	text = string.gsub(text, "^Enum%.", "")
+	text = string.gsub(text, "^KeyCode%.", "")
+	return text
+end
+
+local function renderKeybind()
+	if not flyKeyButton then
+		return
+	end
+	if keyCapture == "fly" then
+		flyKeyButton.Text = "키를 누르세요..."
+		flyKeyButton.TextColor3 = Theme.Warn
+	else
+		flyKeyButton.Text = keyLabel(keybinds.fly)
+		flyKeyButton.TextColor3 = Theme.AccentSoft
+	end
+end
+
 -- 프레임 훅
 
 local frameHooks = {}
@@ -178,36 +208,14 @@ local function onFrame(hook)
 	table.insert(frameHooks, hook)
 end
 
--- 기능 1: 플라이
+-- 기능 1: 플라이 (CFrame 비행)
 
-local FLY_SPEED = 60
-local FLY_VERTICAL_SPEED = 45
+local FLY_SPEED = 100
+local FLY_VERTICAL_SPEED = 80
 
 local fly = {
 	active = false,
-	root = nil,
-	body = nil,
 }
-
-function fly:drop()
-	if self.body then
-		self.body:Destroy()
-		self.body = nil
-	end
-	self.root = nil
-end
-
-function fly:build(root)
-	self:drop()
-	local body = Instance.new("BodyVelocity")
-	body.Name = "HubFlyVelocity"
-	body.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-	body.P = 12500
-	body.Velocity = Vector3.zero
-	body.Parent = root
-	self.body = body
-	self.root = root
-end
 
 function fly:set(enabled)
 	self.active = enabled
@@ -217,33 +225,30 @@ function fly:set(enabled)
 			humanoid.PlatformStand = true
 		end
 		if root then
-			self:build(root)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
 		end
-	else
-		self:drop()
-		if humanoid then
-			humanoid.PlatformStand = false
-		end
+	elseif humanoid then
+		humanoid.PlatformStand = false
 	end
 end
 
-onFrame(function()
+onFrame(function(dt)
 	if not fly.active then
 		return
 	end
 	local humanoid, root = getCharacterParts()
 	if not root then
-		fly:drop()
 		return
 	end
 	if humanoid and not humanoid.PlatformStand then
 		humanoid.PlatformStand = true
 	end
-	if fly.root ~= root or not fly.body then
-		fly:build(root)
-	end
 	local direction, vertical = getMoveVector()
-	fly.body.Velocity = direction * FLY_SPEED + Vector3.new(0, vertical * FLY_VERTICAL_SPEED, 0)
+	local velocity = direction * FLY_SPEED + Vector3.new(0, vertical * FLY_VERTICAL_SPEED, 0)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = root.CFrame + velocity * dt
 end)
 
 -- 기능 2: 벽뚫 (노클립)
@@ -344,6 +349,28 @@ function teleport:run()
 	myRoot.AssemblyLinearVelocity = Vector3.zero
 	myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
 	return true, target.DisplayName .. "에게 이동 완료"
+end
+
+-- 기능 5: 클릭 순간이동
+
+local CLICK_TP_DISTANCE = 2000
+
+local clickTeleport = {
+	active = false,
+}
+
+function clickTeleport:set(enabled)
+	self.active = enabled
+end
+
+local function teleportToHit(position)
+	local _, root = getCharacterParts()
+	if not root then
+		return
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = CFrame.new(position)
 end
 
 -- 이전 GUI 정리
@@ -719,8 +746,8 @@ local function createCardHeader(card, title, description)
 	})
 end
 
-local function createToggleCard(parent, order, title, description, onChanged)
-	local card = createCard(parent, order, 56)
+local function createToggleCard(parent, order, title, description, onChanged, height)
+	local card = createCard(parent, order, height or 56)
 	createCardHeader(card, title, description)
 
 	local switch = new("TextButton", {
@@ -758,14 +785,27 @@ local function createToggleCard(parent, order, title, description, onChanged)
 		end
 	end
 
+	local function apply(newState, instant, notify)
+		if state == newState then
+			return
+		end
+		state = newState
+		render(instant)
+		if notify then
+			onChanged(state)
+		end
+	end
+
 	switch.MouseButton1Click:Connect(function()
-		state = not state
-		render(false)
-		onChanged(state)
+		apply(not state, false, true)
 	end)
 
+	local function setState(newState, notify)
+		apply(newState, false, notify)
+	end
+
 	render(true)
-	return card
+	return card, setState
 end
 
 local function createSliderCard(parent, order, title, description, minValue, maxValue, initial, formatValue, onChanged)
@@ -1028,8 +1068,41 @@ local function buildPlayerPanel(panel)
 		Parent = scroll,
 	})
 
-	createToggleCard(scroll, 1, "플라이", "카메라 기준 이동 · BodyVelocity 비행", function(enabled)
+	local flyCard, setFlyState = createToggleCard(scroll, 1, "플라이", "카메라 기준 비행 · 토글 키로 켜기/끄기", function(enabled)
 		fly:set(enabled)
+	end, 92)
+	setFlyToggle = setFlyState
+
+	new("TextLabel", {
+		Position = UDim2.fromOffset(14, 64),
+		Size = UDim2.new(1, -160, 0, 18),
+		BackgroundTransparency = 1,
+		Text = "토글 키",
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = flyCard,
+	})
+
+	flyKeyButton = new("TextButton", {
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.fromOffset(110, 61),
+		Size = UDim2.fromOffset(120, 24),
+		BackgroundColor3 = Theme.Card,
+		BorderSizePixel = 0,
+		Text = keyLabel(keybinds.fly),
+		TextColor3 = Theme.AccentSoft,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		AutoButtonColor = false,
+		Parent = flyCard,
+	})
+	round(flyKeyButton, 6)
+	outline(flyKeyButton, Theme.Stroke, 1, 0.3)
+	flyKeyButton.MouseButton1Click:Connect(function()
+		keyCapture = "fly"
+		renderKeybind()
 	end)
 
 	createToggleCard(scroll, 2, "벽뚫", "캐릭터 충돌 무시 (노클립)", function(enabled)
@@ -1046,6 +1119,10 @@ local function buildPlayerPanel(panel)
 	end)
 
 	createTeleportCard(scroll, 4)
+
+	createToggleCard(scroll, 5, "클릭 순간이동", "화면을 클릭한 곳으로 즉시 이동", function(enabled)
+		clickTeleport:set(enabled)
+	end)
 end
 
 getPanel = function(id)
@@ -1167,6 +1244,53 @@ task.spawn(function()
 		task.wait(1)
 	end
 end)
+
+-- 키 입력: 플라이 토글 / 키 설정 / 클릭 순간이동
+
+holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	if keyCapture then
+		keybinds[keyCapture] = input.KeyCode
+		keyCapture = nil
+		renderKeybind()
+		return
+	end
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == keybinds.fly then
+		setFlyToggle(not fly.active, true)
+	end
+end))
+
+holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not clickTeleport.active or gameProcessed then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local position
+	if input.UserInputType == Enum.UserInputType.Touch then
+		position = input.Position
+	else
+		position = UserInputService:GetMouseLocation()
+	end
+	local origin, direction = camera:ViewportPointToRay(position.X, position.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { LP.Character }
+	local result = workspace:Raycast(origin, direction * CLICK_TP_DISTANCE, params)
+	if result and result.Position then
+		teleportToHit(result.Position + Vector3.new(0, 3, 0))
+	end
+end))
 
 -- 프레임 루프
 

@@ -244,16 +244,43 @@ local function onFrame(hook)
 	table.insert(frameHooks, hook)
 end
 
--- 기능 1: 플라이 (CFrame 비행)
+-- 기능 1: 플라이 (BodyVelocity 비행)
 
 local FLY_PITCH_DEADZONE = 0.2
 local FLY_SMOOTHING = 12
+local FLY_VELOCITY_NAME = "dksFlyVelocity"
 
 local fly = {
 	active = false,
 	speed = 120,
 	velocity = Vector3.zero,
 }
+
+local function removeFlyVelocity()
+	local character = LP.Character
+	if not character then
+		return
+	end
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant.Name == FLY_VELOCITY_NAME then
+			descendant:Destroy()
+		end
+	end
+end
+
+local function ensureFlyVelocity(root)
+	local existing = root:FindFirstChild(FLY_VELOCITY_NAME)
+	if existing then
+		return existing
+	end
+	return new("BodyVelocity", {
+		Name = FLY_VELOCITY_NAME,
+		MaxForce = Vector3.new(1e6, 1e6, 1e6),
+		P = 1250,
+		Velocity = Vector3.zero,
+		Parent = root,
+	})
+end
 
 function fly:set(enabled)
 	self.active = enabled
@@ -266,9 +293,13 @@ function fly:set(enabled)
 		if root then
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.AssemblyAngularVelocity = Vector3.zero
+			ensureFlyVelocity(root)
 		end
-	elseif humanoid then
-		humanoid.PlatformStand = false
+	else
+		removeFlyVelocity()
+		if humanoid then
+			humanoid.PlatformStand = false
+		end
 	end
 end
 
@@ -283,6 +314,7 @@ onFrame(function(dt)
 	if humanoid and not humanoid.PlatformStand then
 		humanoid.PlatformStand = true
 	end
+	local bodyVelocity = ensureFlyVelocity(root)
 	local direction, vertical = getMoveVector()
 	if math.abs(vertical) < FLY_PITCH_DEADZONE then
 		vertical = 0
@@ -293,9 +325,9 @@ onFrame(function(dt)
 	end
 	local target = direction * fly.speed + Vector3.new(0, vertical * fly.speed, 0)
 	fly.velocity = fly.velocity:Lerp(target, 1 - math.exp(-FLY_SMOOTHING * dt))
-	root.AssemblyLinearVelocity = Vector3.zero
+	bodyVelocity.Velocity = fly.velocity
+	root.AssemblyLinearVelocity = fly.velocity
 	root.AssemblyAngularVelocity = Vector3.zero
-	root.CFrame = root.CFrame + fly.velocity * dt
 end)
 
 -- 기능 2: 벽뚫 (노클립)

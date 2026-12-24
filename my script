@@ -51,6 +51,14 @@ local function destroyOldGui()
 end
 destroyOldGui()
 
+-- 이전 실행 인스턴스 정리 (중복 실행 방지)
+if type(getgenv) == "function" then
+	local previous = getgenv().DksFlyCleanup
+	if type(previous) == "function" then
+		pcall(previous)
+	end
+end
+
 -- 상태
 
 local state = {
@@ -63,6 +71,8 @@ local state = {
 	bodyGyro = nil,
 	minimized = false,
 }
+
+local connections = {}
 
 local function getParts()
 	local character = LP.Character
@@ -331,7 +341,7 @@ do
 		end
 	end)
 
-	UserInputService.InputChanged:Connect(function(input)
+	table.insert(connections, UserInputService.InputChanged:Connect(function(input)
 		if not dragging then
 			return
 		end
@@ -344,7 +354,7 @@ do
 				dragOrigin.Y.Offset + delta.Y
 			)
 		end
-	end)
+	end))
 end
 
 -- 버튼
@@ -378,18 +388,18 @@ end)
 
 -- 입력
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == TOGGLE_KEY then
 		setActive(not state.active)
 	end
-end)
+end))
 
 -- 프레임 루프
 
-RunService.RenderStepped:Connect(function()
+table.insert(connections, RunService.RenderStepped:Connect(function()
 	if not state.active then
 		return
 	end
@@ -434,6 +444,35 @@ RunService.RenderStepped:Connect(function()
 	if not ok then
 		warn(HUB_NAME .. " 오류: " .. tostring(err))
 	end
-end)
+end))
+
+-- 정리 함수 (재실행 시 이전 인스턴스가 호출)
+
+local function cleanup()
+	state.active = false
+	for _, connection in ipairs(connections) do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	table.clear(connections)
+	detachBodies()
+	local humanoid = getParts()
+	if humanoid then
+		pcall(function()
+			humanoid.PlatformStand = false
+		end)
+	end
+	pcall(function()
+		gui:Destroy()
+	end)
+	if type(getgenv) == "function" then
+		getgenv().DksFlyCleanup = nil
+	end
+end
+
+if type(getgenv) == "function" then
+	getgenv().DksFlyCleanup = cleanup
+end
 
 updateVisuals()

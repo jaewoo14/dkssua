@@ -1,5 +1,5 @@
--- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / ESP / 에임봇 / 트리거봇)
--- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, F 에임봇 조준(누르는 동안), 우측 Shift 허브 창 토글 (키 변경 가능)
+-- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / ESP / 에임봇)
+-- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,7 +11,7 @@ local Stats = game:GetService("Stats")
 local LP = Players.LocalPlayer
 
 local HUB_NAME = "dks 허브"
-local HUB_VERSION = "v1.1"
+local HUB_VERSION = "v1.2"
 
 local WINDOW_WIDTH = 640
 local WINDOW_HEIGHT = 540
@@ -180,7 +180,6 @@ end
 
 local keybinds = {
 	fly = Enum.KeyCode.E,
-	aimbot = Enum.KeyCode.F,
 	hub = Enum.KeyCode.RightShift,
 }
 
@@ -464,7 +463,6 @@ local esp = {
 	showFill = false,
 	showWeapon = false,
 	showHealthValue = false,
-	showLook = false,
 	teamFilter = false,
 	entries = {},
 }
@@ -748,12 +746,6 @@ local function updateEsp()
 								table.insert(flags, tool.Name)
 							end
 						end
-						if esp.showLook and head then
-							local toCam = camPos - head.Position
-							if toCam.Magnitude > 1 and head.CFrame.LookVector:Dot(toCam.Unit) >= 0.97 then
-								table.insert(flags, "나를 봄")
-							end
-						end
 						if #flags > 0 then
 							entry.flagLabel.Visible = true
 							entry.flagLabel.Text = table.concat(flags, "\n")
@@ -835,14 +827,34 @@ onFrame(function()
 	updateEsp()
 end)
 
--- 기능 6: 에임봇 (키 누르는 동안 가장 가까운 대상 조준)
+-- 기능 6: 에임봇 (켜면 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
 
 local aimbot = {
 	active = false,
-	smoothing = 8,
 	radius = 200,
 	fovVisible = false,
 }
+
+local aimbotSavedCameraType = nil
+
+function aimbot:set(enabled)
+	self.active = enabled
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	if enabled then
+		if camera.CameraType == Enum.CameraType.Custom then
+			aimbotSavedCameraType = camera.CameraType
+			camera.CameraType = Enum.CameraType.Scriptable
+		end
+	else
+		if aimbotSavedCameraType ~= nil and camera.CameraType == Enum.CameraType.Scriptable then
+			camera.CameraType = aimbotSavedCameraType
+		end
+		aimbotSavedCameraType = nil
+	end
+end
 
 local AIMBOT_BIND_NAME = "dksHubAimbot"
 
@@ -911,11 +923,8 @@ local function findPlayerInFov(radius, maxDistance)
 	return bestHead
 end
 
-local function aimbotStep(dt)
+local function aimbotStep()
 	if not aimbot.active then
-		return
-	end
-	if not UserInputService:IsKeyDown(keybinds.aimbot) then
 		return
 	end
 	local camera = workspace.CurrentCamera
@@ -926,60 +935,22 @@ local function aimbotStep(dt)
 	if not head then
 		return
 	end
-	local camCF = camera.CFrame
-	local desired = CFrame.lookAt(camCF.Position, head.Position)
-	local alpha = 1 - math.exp(-aimbot.smoothing * dt)
-	camera.CFrame = camCF:Lerp(desired, alpha)
+	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, head.Position)
+end
+
+local function aimbotStepSafe()
+	local ok, err = pcall(aimbotStep)
+	if not ok then
+		warn("허브 에임봇 오류: " .. tostring(err))
+	end
 end
 
 pcall(function()
 	RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
 end)
-RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStep)
+RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStepSafe)
 
--- 기능 7: 트리거봇 (조준점이 대상에게 닿으면 자동 클릭)
-
-local triggerbot = {
-	active = false,
-	radius = 24,
-	maxDistance = 200,
-	lastClick = 0,
-}
-
-local VirtualInputManager
-pcall(function()
-	VirtualInputManager = game:GetService("VirtualInputManager")
-end)
-
-local function sendMouseClick(down)
-	if not VirtualInputManager then
-		return
-	end
-	local camera = workspace.CurrentCamera
-	local x, y = 0, 0
-	if camera then
-		x, y = camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2
-	end
-	pcall(function()
-		VirtualInputManager:SendMouseButtonEvent(x, y, 0, down, game, 0)
-	end)
-end
-
-onFrame(function()
-	if not triggerbot.active then
-		return
-	end
-	local now = os.clock()
-	if now - triggerbot.lastClick < 0.08 then
-		return
-	end
-	local head = findPlayerInFov(triggerbot.radius, triggerbot.maxDistance)
-	if head then
-		triggerbot.lastClick = now
-		sendMouseClick(true)
-		sendMouseClick(false)
-	end
-end)
+onFrame(aimbotStepSafe)
 
 -- GUI 생성
 
@@ -1554,6 +1525,229 @@ local function createSliderCard(parent, order, title, description, minValue, max
 	return card
 end
 
+local function createSection(parent, order, title, description)
+	local card = new("Frame", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, -14, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Theme.Panel,
+		BorderSizePixel = 0,
+		Parent = parent,
+	})
+	round(card, 10)
+	outline(card, Theme.Stroke, 1, 0.5)
+	pad(card, 12, 14, 12, 14)
+	new("UIListLayout", {
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = card,
+	})
+	local header = new("Frame", {
+		LayoutOrder = 0,
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundTransparency = 1,
+		Parent = card,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 18),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = header,
+	})
+	new("TextLabel", {
+		Position = UDim2.fromOffset(0, 19),
+		Size = UDim2.new(1, 0, 0, 14),
+		BackgroundTransparency = 1,
+		Text = description,
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = header,
+	})
+	return card
+end
+
+local function createSectionToggle(parent, order, title, initialState, onChanged)
+	local row = new("Frame", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 26),
+		BackgroundTransparency = 1,
+		Parent = parent,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(1, -54, 1, 0),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = row,
+	})
+	local switch = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(42, 22),
+		BackgroundColor3 = Theme.Stroke,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Parent = row,
+	})
+	round(switch, 11)
+	local knob = new("Frame", {
+		Position = UDim2.fromOffset(3, 3),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Parent = switch,
+	})
+	round(knob, 8)
+
+	local state = initialState == true
+
+	local function render(instant)
+		local switchColor = state and Theme.Accent or Theme.Stroke
+		local knobPosition = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+		if instant then
+			switch.BackgroundColor3 = switchColor
+			knob.Position = knobPosition
+		else
+			local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			TweenService:Create(switch, info, { BackgroundColor3 = switchColor }):Play()
+			TweenService:Create(knob, info, { Position = knobPosition }):Play()
+		end
+	end
+
+	local function apply(newState, instant, notify)
+		if state == newState then
+			return
+		end
+		state = newState
+		render(instant)
+		if notify then
+			onChanged(state)
+		end
+	end
+
+	switch.MouseButton1Click:Connect(function()
+		apply(not state, false, true)
+	end)
+
+	render(true)
+	return row, function(newState, notify)
+		apply(newState, false, notify)
+	end
+end
+
+local function createSectionSlider(parent, order, title, minValue, maxValue, initial, formatValue, onChanged)
+	local row = new("Frame", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 44),
+		BackgroundTransparency = 1,
+		Parent = parent,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(1, -80, 0, 18),
+		BackgroundTransparency = 1,
+		Text = title,
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = row,
+	})
+	local valueLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromOffset(70, 18),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = Theme.AccentSoft,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	})
+	local track = new("Frame", {
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 0, 8),
+		BackgroundColor3 = Theme.Stroke,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = row,
+	})
+	round(track, 4)
+	local fill = new("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	round(fill, 4)
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.fromOffset(14, 14),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	round(knob, 7)
+
+	local function setValue(newValue, notify)
+		newValue = math.clamp(newValue, minValue, maxValue)
+		local alpha = (newValue - minValue) / (maxValue - minValue)
+		fill.Size = UDim2.fromScale(alpha, 1)
+		knob.Position = UDim2.fromScale(alpha, 0.5)
+		valueLabel.Text = formatValue(newValue)
+		if notify then
+			onChanged(newValue)
+		end
+	end
+
+	local function valueFromX(x)
+		local left = track.AbsolutePosition.X
+		local width = math.max(track.AbsoluteSize.X, 1)
+		local alpha = math.clamp((x - left) / width, 0, 1)
+		setValue(math.floor(minValue + (maxValue - minValue) * alpha + 0.5), true)
+	end
+
+	local dragging = false
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			valueFromX(input.Position.X)
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	holdConnection(UserInputService.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			valueFromX(input.Position.X)
+		end
+	end))
+	holdConnection(UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	setValue(initial, false)
+	return row
+end
+
 local function createTeleportCard(parent, order)
 	local card = createCard(parent, order, 190)
 	createCardHeader(card, "플레이어 순간이동", "목록에서 대상 선택 후 이동")
@@ -1778,94 +1972,48 @@ end
 local function buildIngamePanel(panel)
 	local scroll = createPanelScroll(panel)
 
-	createToggleCard(scroll, 1, "플레이어 ESP", "화면에 플레이어 표시 (박스)", function(enabled)
+	local espSection = createSection(scroll, 1, "ESP", "플레이어 표시 옵션")
+	createSectionToggle(espSection, 1, "플레이어 ESP", false, function(enabled)
 		esp:set(enabled)
 	end)
-
-	createToggleCard(scroll, 2, "ESP 이름", "플레이어 이름 표시", function(enabled)
+	createSectionToggle(espSection, 2, "이름", true, function(enabled)
 		esp.showName = enabled
-	end, 56, true)
-
-	createToggleCard(scroll, 3, "ESP 거리", "카메라와의 거리(m) 표시", function(enabled)
+	end)
+	createSectionToggle(espSection, 3, "거리", true, function(enabled)
 		esp.showDistance = enabled
-	end, 56, true)
-
-	createToggleCard(scroll, 4, "ESP 체력바", "플레이어 체력바 표시", function(enabled)
+	end)
+	createSectionToggle(espSection, 4, "체력바", true, function(enabled)
 		esp.showHealth = enabled
-	end, 56, true)
-
-	local aimCard = createToggleCard(scroll, 5, "에임봇", "조준 키를 누르는 동안 가장 가까운 대상 조준", function(enabled)
-		aimbot.active = enabled
-	end, 92)
-	new("TextLabel", {
-		Position = UDim2.fromOffset(14, 64),
-		Size = UDim2.new(1, -300, 0, 18),
-		BackgroundTransparency = 1,
-		Text = "조준 키 (누르는 동안)",
-		TextColor3 = Theme.Muted,
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = aimCard,
-	})
-	makeKeybindButton(aimCard, "aimbot", Vector2.new(0, 0.5), UDim2.fromOffset(190, 73), UDim2.fromOffset(120, 24))
-
-	createSliderCard(scroll, 6, "에임봇 속도", "높을수록 목표로 빠르게 회전 (기본 8)", 1, 20, aimbot.smoothing, function(value)
-		return tostring(value)
-	end, function(value)
-		aimbot.smoothing = value
+	end)
+	createSectionToggle(espSection, 5, "뼈대", false, function(enabled)
+		esp.showSkeleton = enabled
+	end)
+	createSectionToggle(espSection, 6, "채우기", false, function(enabled)
+		esp.showFill = enabled
+	end)
+	createSectionToggle(espSection, 7, "무기", false, function(enabled)
+		esp.showWeapon = enabled
+	end)
+	createSectionToggle(espSection, 8, "체력 수치", false, function(enabled)
+		esp.showHealthValue = enabled
+	end)
+	createSectionToggle(espSection, 9, "팀원 제외", false, function(enabled)
+		esp.teamFilter = enabled
 	end)
 
-	createSliderCard(scroll, 7, "에임봇 범위", "화면 중앙 기준 조준 범위 (픽셀)", 20, 600, aimbot.radius, function(value)
+	local aimSection = createSection(scroll, 2, "에임봇", "켜면 가장 가까운 대상에게 에임 고정 (나 · 같은 팀 제외)")
+	createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
+		aimbot:set(enabled)
+	end)
+	createSectionSlider(aimSection, 2, "조준 범위 (픽셀)", 20, 600, aimbot.radius, function(value)
 		return tostring(value)
 	end, function(value)
 		aimbot.radius = value
 		refreshFovCircle()
 	end)
-
-	createToggleCard(scroll, 8, "에임봇 범위 표시", "화면 중앙에 조준 범위 원 표시", function(enabled)
+	createSectionToggle(aimSection, 3, "범위 표시", false, function(enabled)
 		aimbot.fovVisible = enabled
 		refreshFovCircle()
-	end)
-
-	createToggleCard(scroll, 9, "트리거봇", "조준점이 대상에게 닿으면 자동 클릭", function(enabled)
-		triggerbot.active = enabled
-	end)
-
-	createSliderCard(scroll, 10, "트리거봇 범위", "조준점 판정 범위 (픽셀)", 8, 80, triggerbot.radius, function(value)
-		return tostring(value)
-	end, function(value)
-		triggerbot.radius = value
-	end)
-
-	createSliderCard(scroll, 11, "트리거봇 거리", "자동 클릭 최대 거리 (스터드)", 20, 600, triggerbot.maxDistance, function(value)
-		return tostring(value)
-	end, function(value)
-		triggerbot.maxDistance = value
-	end)
-
-	createToggleCard(scroll, 12, "ESP 뼈대", "플레이어 뼈대 표시 (R15/R6)", function(enabled)
-		esp.showSkeleton = enabled
-	end)
-
-	createToggleCard(scroll, 13, "ESP 채우기", "박스 안을 반투명으로 채움", function(enabled)
-		esp.showFill = enabled
-	end)
-
-	createToggleCard(scroll, 14, "ESP 무기", "들고 있는 도구 이름 표시", function(enabled)
-		esp.showWeapon = enabled
-	end)
-
-	createToggleCard(scroll, 15, "ESP 체력 수치", "박스 옆에 체력 숫자 표시", function(enabled)
-		esp.showHealthValue = enabled
-	end)
-
-	createToggleCard(scroll, 16, "ESP 시선", "상대가 나를 보고 있으면 표시", function(enabled)
-		esp.showLook = enabled
-	end)
-
-	createToggleCard(scroll, 17, "ESP 팀원 제외", "같은 팀 플레이어는 표시하지 않음", function(enabled)
-		esp.teamFilter = enabled
 	end)
 end
 
@@ -2045,8 +2193,7 @@ shutdown = function()
 	noclip:set(false)
 	speed:reset()
 	esp:set(false)
-	aimbot.active = false
-	triggerbot.active = false
+	aimbot:set(false)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
 	end)

@@ -1,5 +1,5 @@
--- dks 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동)
--- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, 우측 Shift 허브 창 토글 (둘 다 변경 가능)
+-- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / ESP / 에임봇 / 트리거봇)
+-- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, F 에임봇 조준(누르는 동안), 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,7 +11,7 @@ local Stats = game:GetService("Stats")
 local LP = Players.LocalPlayer
 
 local HUB_NAME = "dks 허브"
-local HUB_VERSION = "v1.0"
+local HUB_VERSION = "v1.1"
 
 local WINDOW_WIDTH = 640
 local WINDOW_HEIGHT = 540
@@ -170,10 +170,17 @@ local function getMoveVector()
 	return direction, vertical
 end
 
+-- 팀 체크
+
+local function isSameTeam(player)
+	return player.Team ~= nil and LP.Team ~= nil and player.Team == LP.Team
+end
+
 -- 키 설정
 
 local keybinds = {
 	fly = Enum.KeyCode.E,
+	aimbot = Enum.KeyCode.F,
 	hub = Enum.KeyCode.RightShift,
 }
 
@@ -432,19 +439,547 @@ end
 
 -- 이전 GUI 정리
 
-pcall(function()
-	local old = CoreGui:FindFirstChild("HubGui")
-	if old then
-		old:Destroy()
-	end
-end)
-do
+for _, guiName in ipairs({ "HubGui", "HubEspGui" }) do
+	pcall(function()
+		local old = CoreGui:FindFirstChild(guiName)
+		if old then
+			old:Destroy()
+		end
+	end)
 	local playerGui = LP:FindFirstChildOfClass("PlayerGui")
-	local old = playerGui and playerGui:FindFirstChild("HubGui")
+	local old = playerGui and playerGui:FindFirstChild(guiName)
 	if old then
 		old:Destroy()
 	end
 end
+
+-- 기능 5: 플레이어 ESP (박스 · 이름 · 거리 · 체력바)
+
+local esp = {
+	active = false,
+	showName = true,
+	showDistance = true,
+	showHealth = true,
+	showSkeleton = false,
+	showFill = false,
+	showWeapon = false,
+	showHealthValue = false,
+	showLook = false,
+	teamFilter = false,
+	entries = {},
+}
+
+local espGui = new("ScreenGui", {
+	Name = "HubEspGui",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+	DisplayOrder = 90,
+})
+local espCoreParented = pcall(function()
+	espGui.Parent = CoreGui
+end)
+if not espCoreParented or not espGui.Parent then
+	espGui.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local ESP_SKELETON_R15 = {
+	{ "LeftUpperArm", "UpperTorso" },
+	{ "LeftLowerArm", "LeftUpperArm" },
+	{ "LeftLowerArm", "LeftHand" },
+	{ "RightUpperArm", "UpperTorso" },
+	{ "RightLowerArm", "RightUpperArm" },
+	{ "RightHand", "RightLowerArm" },
+	{ "LeftUpperLeg", "LowerTorso" },
+	{ "LeftLowerLeg", "LeftUpperLeg" },
+	{ "LeftFoot", "LeftLowerLeg" },
+	{ "RightUpperLeg", "LowerTorso" },
+	{ "RightLowerLeg", "RightUpperLeg" },
+	{ "RightFoot", "RightLowerLeg" },
+	{ "LowerTorso", "UpperTorso" },
+}
+
+local ESP_SKELETON_R6 = {
+	{ "Left Arm", "Torso" },
+	{ "Right Arm", "Torso" },
+	{ "Left Leg", "Torso" },
+	{ "Right Leg", "Torso" },
+	{ "Head", "Torso" },
+}
+
+local ESP_SKELETON_COUNT = 13
+
+local function hideEspEntry(entry)
+	entry.box.Visible = false
+	entry.healthBack.Visible = false
+	entry.nameLabel.Visible = false
+	entry.distanceLabel.Visible = false
+	entry.fill.Visible = false
+	entry.flagLabel.Visible = false
+	for _, line in ipairs(entry.lines) do
+		line.Visible = false
+	end
+end
+
+local function createBoxLine(parent, anchorPoint, position, size)
+	return new("Frame", {
+		AnchorPoint = anchorPoint,
+		Position = position,
+		Size = size,
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0,
+		Parent = parent,
+	})
+end
+
+local function createEspEntry()
+	local fill = new("Frame", {
+		BackgroundColor3 = Theme.Accent,
+		BackgroundTransparency = 0.82,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = espGui,
+	})
+
+	local lines = {}
+	for _ = 1, ESP_SKELETON_COUNT do
+		table.insert(lines, new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(0, 1.5),
+			BackgroundColor3 = Theme.AccentSoft,
+			BorderSizePixel = 0,
+			Visible = false,
+			Parent = espGui,
+		}))
+	end
+
+	local box = new("Frame", {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = espGui,
+	})
+	createBoxLine(box, Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1))
+	createBoxLine(box, Vector2.new(0, 1), UDim2.new(0, 0, 1, 0), UDim2.new(1, 0, 0, 1))
+	createBoxLine(box, Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0))
+	createBoxLine(box, Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0))
+
+	local healthBack = new("Frame", {
+		BackgroundColor3 = Color3.fromRGB(10, 10, 14),
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = espGui,
+	})
+	round(healthBack, 2)
+
+	local healthFill = new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, 0),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.Success,
+		BorderSizePixel = 0,
+		Parent = healthBack,
+	})
+
+	local nameLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Size = UDim2.fromOffset(240, 16),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 0.25,
+		Visible = false,
+		Parent = espGui,
+	})
+
+	local distanceLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(120, 14),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = Theme.AccentSoft,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 0.25,
+		Visible = false,
+		Parent = espGui,
+	})
+
+	local flagLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(0, 0),
+		Size = UDim2.fromOffset(220, 48),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = Theme.AccentSoft,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 0.25,
+		Visible = false,
+		Parent = espGui,
+	})
+
+	return {
+		fill = fill,
+		lines = lines,
+		box = box,
+		healthBack = healthBack,
+		healthFill = healthFill,
+		nameLabel = nameLabel,
+		distanceLabel = distanceLabel,
+		flagLabel = flagLabel,
+	}
+end
+
+local function getBonePosition(character, partName)
+	local part = character:FindFirstChild(partName)
+	if not part or not part:IsA("BasePart") then
+		return nil
+	end
+	local position = part.Position
+	if partName == "UpperTorso" then
+		position = position + Vector3.new(0, part.Size.Y / 3, 0)
+	end
+	return position
+end
+
+local function updateSkeleton(entry, character, camera)
+	local lines = entry.lines
+	local bones = nil
+	if esp.showSkeleton and camera then
+		bones = character:FindFirstChild("UpperTorso") and ESP_SKELETON_R15 or ESP_SKELETON_R6
+	end
+	for index, line in ipairs(lines) do
+		local bone = bones and bones[index]
+		if bone then
+			local posA = getBonePosition(character, bone[1])
+			local posB = getBonePosition(character, bone[2])
+			local screenA = posA and camera:WorldToViewportPoint(posA)
+			local screenB = posB and camera:WorldToViewportPoint(posB)
+			if screenA and screenB and screenA.Z > 0 and screenB.Z > 0 then
+				local dx = screenB.X - screenA.X
+				local dy = screenB.Y - screenA.Y
+				local length = math.sqrt(dx * dx + dy * dy)
+				if length >= 2 then
+					line.Visible = true
+					line.Position = UDim2.fromOffset((screenA.X + screenB.X) / 2, (screenA.Y + screenB.Y) / 2)
+					line.Size = UDim2.fromOffset(length, 1.5)
+					line.Rotation = math.deg(math.atan2(dy, dx))
+				else
+					line.Visible = false
+				end
+			else
+				line.Visible = false
+			end
+		else
+			line.Visible = false
+		end
+	end
+end
+
+local function updateEsp()
+	local camera = workspace.CurrentCamera
+	local camPos = camera and camera.CFrame.Position
+	local seen = {}
+
+	if esp.active and camera and camPos then
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LP and not (esp.teamFilter and isSameTeam(player)) then
+				local entry = esp.entries[player]
+				if not entry then
+					entry = createEspEntry()
+					esp.entries[player] = entry
+				end
+				seen[player] = true
+
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				if not humanoid or not root or humanoid.Health <= 0 then
+					hideEspEntry(entry)
+				else
+					local head = character:FindFirstChild("Head")
+					local topPos
+					if head then
+						topPos = head.Position + Vector3.new(0, 0.6, 0)
+					else
+						topPos = root.Position + Vector3.new(0, 2.6, 0)
+					end
+					local bottomPos = root.Position - Vector3.new(0, 2.8, 0)
+
+					local rootScreen = camera:WorldToViewportPoint(root.Position)
+					local topScreen = camera:WorldToViewportPoint(topPos)
+					local bottomScreen = camera:WorldToViewportPoint(bottomPos)
+					local boxHeight = bottomScreen.Y - topScreen.Y
+
+					if rootScreen.Z > 0 and topScreen.Z > 0 and bottomScreen.Z > 0 and boxHeight >= 6 then
+						local boxWidth = boxHeight * 0.55
+						local boxLeft = rootScreen.X - boxWidth / 2
+						local boxTop = topScreen.Y
+
+						entry.box.Visible = true
+						entry.box.Position = UDim2.fromOffset(boxLeft, boxTop)
+						entry.box.Size = UDim2.fromOffset(boxWidth, boxHeight)
+
+						if esp.showFill then
+							entry.fill.Visible = true
+							entry.fill.Position = UDim2.fromOffset(boxLeft, boxTop)
+							entry.fill.Size = UDim2.fromOffset(boxWidth, boxHeight)
+						else
+							entry.fill.Visible = false
+						end
+
+						updateSkeleton(entry, character, camera)
+
+						local flags = {}
+						if esp.showHealthValue then
+							table.insert(flags, "체력 " .. tostring(math.ceil(humanoid.Health)))
+						end
+						if esp.showWeapon then
+							local tool = character:FindFirstChildOfClass("Tool")
+							if tool then
+								table.insert(flags, tool.Name)
+							end
+						end
+						if esp.showLook and head then
+							local toCam = camPos - head.Position
+							if toCam.Magnitude > 1 and head.CFrame.LookVector:Dot(toCam.Unit) >= 0.97 then
+								table.insert(flags, "나를 봄")
+							end
+						end
+						if #flags > 0 then
+							entry.flagLabel.Visible = true
+							entry.flagLabel.Text = table.concat(flags, "\n")
+							entry.flagLabel.Position = UDim2.fromOffset(boxLeft + boxWidth + 4, boxTop)
+						else
+							entry.flagLabel.Visible = false
+						end
+
+						if esp.showHealth then
+							local barWidth = 4
+							entry.healthBack.Visible = true
+							entry.healthBack.Position = UDim2.fromOffset(boxLeft - barWidth - 3, boxTop)
+							entry.healthBack.Size = UDim2.fromOffset(barWidth, boxHeight)
+							local ratio = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+							entry.healthFill.Size = UDim2.fromScale(1, ratio)
+							if ratio > 0.5 then
+								entry.healthFill.BackgroundColor3 = Theme.Success
+							elseif ratio > 0.25 then
+								entry.healthFill.BackgroundColor3 = Theme.Warn
+							else
+								entry.healthFill.BackgroundColor3 = Theme.Danger
+							end
+						else
+							entry.healthBack.Visible = false
+						end
+
+						if esp.showName then
+							entry.nameLabel.Visible = true
+							entry.nameLabel.Text = player.DisplayName
+							entry.nameLabel.Position = UDim2.fromOffset(rootScreen.X, boxTop - 3)
+						else
+							entry.nameLabel.Visible = false
+						end
+
+						if esp.showDistance then
+							entry.distanceLabel.Visible = true
+							entry.distanceLabel.Text = tostring(math.floor((camPos - root.Position).Magnitude + 0.5)) .. "m"
+							entry.distanceLabel.Position = UDim2.fromOffset(rootScreen.X, boxTop + boxHeight + 3)
+						else
+							entry.distanceLabel.Visible = false
+						end
+					else
+						hideEspEntry(entry)
+					end
+				end
+			end
+		end
+	end
+
+	for player, entry in pairs(esp.entries) do
+		if not seen[player] then
+			hideEspEntry(entry)
+			if player.Parent == nil then
+				entry.fill:Destroy()
+				entry.box:Destroy()
+				entry.healthBack:Destroy()
+				entry.nameLabel:Destroy()
+				entry.distanceLabel:Destroy()
+				entry.flagLabel:Destroy()
+				for _, line in ipairs(entry.lines) do
+					line:Destroy()
+				end
+				esp.entries[player] = nil
+			end
+		end
+	end
+end
+
+function esp:set(enabled)
+	self.active = enabled
+	if not enabled then
+		for _, entry in pairs(self.entries) do
+			hideEspEntry(entry)
+		end
+	end
+end
+
+onFrame(function()
+	updateEsp()
+end)
+
+-- 기능 6: 에임봇 (키 누르는 동안 가장 가까운 대상 조준)
+
+local aimbot = {
+	active = false,
+	smoothing = 8,
+	radius = 200,
+	fovVisible = false,
+}
+
+local AIMBOT_BIND_NAME = "dksHubAimbot"
+
+local fovCircle = nil
+if Drawing ~= nil and type(Drawing.new) == "function" then
+	pcall(function()
+		fovCircle = Drawing.new("Circle")
+		fovCircle.Radius = aimbot.radius
+		fovCircle.Thickness = 1.5
+		fovCircle.Color = Theme.Accent
+		fovCircle.Filled = false
+		fovCircle.Transparency = 0.75
+		fovCircle.Visible = false
+	end)
+end
+
+local function refreshFovCircle()
+	if fovCircle then
+		fovCircle.Radius = aimbot.radius
+		fovCircle.Visible = aimbot.fovVisible
+	end
+end
+
+onFrame(function()
+	if fovCircle and fovCircle.Visible then
+		local camera = workspace.CurrentCamera
+		if camera then
+			fovCircle.Position = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+		end
+	end
+end)
+
+local function findPlayerInFov(radius, maxDistance)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local viewport = camera.ViewportSize
+	local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
+	local camPos = camera.CFrame.Position
+	local bestHead, bestScore = nil, math.huge
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LP and not isSameTeam(player) then
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if humanoid and root and humanoid.Health > 0 then
+				local distance = (root.Position - camPos).Magnitude
+				if distance <= maxDistance then
+					local head = character:FindFirstChild("Head") or root
+					local screenPos = camera:WorldToViewportPoint(head.Position)
+					if screenPos.Z > 0 then
+						local offset = Vector2.new(screenPos.X - center.X, screenPos.Y - center.Y)
+						local score = offset.Magnitude
+						if score <= radius and score < bestScore then
+							bestScore = score
+							bestHead = head
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestHead
+end
+
+local function aimbotStep(dt)
+	if not aimbot.active then
+		return
+	end
+	if not UserInputService:IsKeyDown(keybinds.aimbot) then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local head = findPlayerInFov(aimbot.radius, math.huge)
+	if not head then
+		return
+	end
+	local camCF = camera.CFrame
+	local desired = CFrame.lookAt(camCF.Position, head.Position)
+	local alpha = 1 - math.exp(-aimbot.smoothing * dt)
+	camera.CFrame = camCF:Lerp(desired, alpha)
+end
+
+pcall(function()
+	RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
+end)
+RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStep)
+
+-- 기능 7: 트리거봇 (조준점이 대상에게 닿으면 자동 클릭)
+
+local triggerbot = {
+	active = false,
+	radius = 24,
+	maxDistance = 200,
+	lastClick = 0,
+}
+
+local VirtualInputManager
+pcall(function()
+	VirtualInputManager = game:GetService("VirtualInputManager")
+end)
+
+local function sendMouseClick(down)
+	if not VirtualInputManager then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local x, y = 0, 0
+	if camera then
+		x, y = camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2
+	end
+	pcall(function()
+		VirtualInputManager:SendMouseButtonEvent(x, y, 0, down, game, 0)
+	end)
+end
+
+onFrame(function()
+	if not triggerbot.active then
+		return
+	end
+	local now = os.clock()
+	if now - triggerbot.lastClick < 0.08 then
+		return
+	end
+	local head = findPlayerInFov(triggerbot.radius, triggerbot.maxDistance)
+	if head then
+		triggerbot.lastClick = now
+		sendMouseClick(true)
+		sendMouseClick(false)
+	end
+end)
 
 -- GUI 생성
 
@@ -1240,6 +1775,100 @@ local function buildPlayerPanel(panel)
 	createTeleportCard(scroll, 5)
 end
 
+local function buildIngamePanel(panel)
+	local scroll = createPanelScroll(panel)
+
+	createToggleCard(scroll, 1, "플레이어 ESP", "화면에 플레이어 표시 (박스)", function(enabled)
+		esp:set(enabled)
+	end)
+
+	createToggleCard(scroll, 2, "ESP 이름", "플레이어 이름 표시", function(enabled)
+		esp.showName = enabled
+	end, 56, true)
+
+	createToggleCard(scroll, 3, "ESP 거리", "카메라와의 거리(m) 표시", function(enabled)
+		esp.showDistance = enabled
+	end, 56, true)
+
+	createToggleCard(scroll, 4, "ESP 체력바", "플레이어 체력바 표시", function(enabled)
+		esp.showHealth = enabled
+	end, 56, true)
+
+	local aimCard = createToggleCard(scroll, 5, "에임봇", "조준 키를 누르는 동안 가장 가까운 대상 조준", function(enabled)
+		aimbot.active = enabled
+	end, 92)
+	new("TextLabel", {
+		Position = UDim2.fromOffset(14, 64),
+		Size = UDim2.new(1, -300, 0, 18),
+		BackgroundTransparency = 1,
+		Text = "조준 키 (누르는 동안)",
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = aimCard,
+	})
+	makeKeybindButton(aimCard, "aimbot", Vector2.new(0, 0.5), UDim2.fromOffset(190, 73), UDim2.fromOffset(120, 24))
+
+	createSliderCard(scroll, 6, "에임봇 속도", "높을수록 목표로 빠르게 회전 (기본 8)", 1, 20, aimbot.smoothing, function(value)
+		return tostring(value)
+	end, function(value)
+		aimbot.smoothing = value
+	end)
+
+	createSliderCard(scroll, 7, "에임봇 범위", "화면 중앙 기준 조준 범위 (픽셀)", 20, 600, aimbot.radius, function(value)
+		return tostring(value)
+	end, function(value)
+		aimbot.radius = value
+		refreshFovCircle()
+	end)
+
+	createToggleCard(scroll, 8, "에임봇 범위 표시", "화면 중앙에 조준 범위 원 표시", function(enabled)
+		aimbot.fovVisible = enabled
+		refreshFovCircle()
+	end)
+
+	createToggleCard(scroll, 9, "트리거봇", "조준점이 대상에게 닿으면 자동 클릭", function(enabled)
+		triggerbot.active = enabled
+	end)
+
+	createSliderCard(scroll, 10, "트리거봇 범위", "조준점 판정 범위 (픽셀)", 8, 80, triggerbot.radius, function(value)
+		return tostring(value)
+	end, function(value)
+		triggerbot.radius = value
+	end)
+
+	createSliderCard(scroll, 11, "트리거봇 거리", "자동 클릭 최대 거리 (스터드)", 20, 600, triggerbot.maxDistance, function(value)
+		return tostring(value)
+	end, function(value)
+		triggerbot.maxDistance = value
+	end)
+
+	createToggleCard(scroll, 12, "ESP 뼈대", "플레이어 뼈대 표시 (R15/R6)", function(enabled)
+		esp.showSkeleton = enabled
+	end)
+
+	createToggleCard(scroll, 13, "ESP 채우기", "박스 안을 반투명으로 채움", function(enabled)
+		esp.showFill = enabled
+	end)
+
+	createToggleCard(scroll, 14, "ESP 무기", "들고 있는 도구 이름 표시", function(enabled)
+		esp.showWeapon = enabled
+	end)
+
+	createToggleCard(scroll, 15, "ESP 체력 수치", "박스 옆에 체력 숫자 표시", function(enabled)
+		esp.showHealthValue = enabled
+	end)
+
+	createToggleCard(scroll, 16, "ESP 시선", "상대가 나를 보고 있으면 표시", function(enabled)
+		esp.showLook = enabled
+	end)
+
+	createToggleCard(scroll, 17, "ESP 팀원 제외", "같은 팀 플레이어는 표시하지 않음", function(enabled)
+		esp.teamFilter = enabled
+	end)
+end
+
 local function buildHubPanel(panel)
 	local scroll = createPanelScroll(panel)
 
@@ -1287,6 +1916,8 @@ getPanel = function(id)
 
 	if id == "player" then
 		buildPlayerPanel(panel)
+	elseif id == "ingame" then
+		buildIngamePanel(panel)
 	elseif id == "hub" then
 		buildHubPanel(panel)
 	else
@@ -1413,7 +2044,21 @@ shutdown = function()
 	fly:set(false)
 	noclip:set(false)
 	speed:reset()
+	esp:set(false)
+	aimbot.active = false
+	triggerbot.active = false
+	pcall(function()
+		RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
+	end)
 	running = false
 	dropConnections()
+	if fovCircle then
+		pcall(function()
+			fovCircle:Remove()
+		end)
+	end
+	pcall(function()
+		espGui:Destroy()
+	end)
 	gui:Destroy()
 end

@@ -683,6 +683,33 @@ local function updateSkeleton(entry, character, camera)
 	end
 end
 
+local WEAPON_KEYWORDS = {
+	"sword", "katana", "blade", "knife", "dagger", "axe", "spear", "staff",
+	"hammer", "scythe", "claw", "fist", "gun", "pistol", "rifle", "shotgun",
+	"sniper", "blaster", "bow", "crossbow", "shuriken", "kunai", "rod",
+	"club", "mace", "saber", "rapier", "halberd", "trident", "whip", "fan",
+	"musket", "launcher", "bomb", "grenade", "weapon", "무기", "검", "도끼",
+}
+
+local function getEquippedWeaponName(character)
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("Tool") then
+			return descendant.Name
+		end
+	end
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("Model") or descendant:IsA("BasePart") or descendant:IsA("Folder") or descendant:IsA("Accessory") then
+			local lower = string.lower(descendant.Name)
+			for _, keyword in ipairs(WEAPON_KEYWORDS) do
+				if string.find(lower, keyword, 1, true) then
+					return descendant.Name
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local function updateEsp()
 	local camera = workspace.CurrentCamera
 	local camPos = camera and camera.CFrame.Position
@@ -742,9 +769,9 @@ local function updateEsp()
 							table.insert(flags, "체력 " .. tostring(math.ceil(humanoid.Health)))
 						end
 						if esp.showWeapon then
-							local tool = character:FindFirstChildOfClass("Tool")
-							if tool then
-								table.insert(flags, tool.Name)
+							local weaponName = getEquippedWeaponName(character)
+							if weaponName then
+								table.insert(flags, weaponName)
 							end
 						end
 						if #flags > 0 then

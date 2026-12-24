@@ -1,5 +1,5 @@
 -- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / ESP / 에임봇)
--- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
+-- 조작: WASD 이동, Space 상승 / LeftCtrl 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -74,7 +74,7 @@ local function pad(parent, top, right, bottom, left)
 	return new("UIPadding", {
 		PaddingTop = UDim.new(0, top),
 		PaddingRight = UDim.new(0, right or top),
-		PaddingBottom = UDim.new(0, bottom or right or top),
+		PaddingBottom = UDim.new(0, bottom or top),
 		PaddingLeft = UDim.new(0, left or right or top),
 		Parent = parent,
 	})
@@ -251,9 +251,7 @@ local function onFrame(hook)
 	table.insert(frameHooks, hook)
 end
 
--- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · 시점 피치 따라 상승/하강 · 카메라 방향 회전)
-
-local FLY_PITCH_DEADZONE = 0.08
+-- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · Space 상승 / LeftCtrl 하강 · 카메라 방향 회전)
 
 local fly = {
 	active = false,
@@ -325,11 +323,19 @@ onFrame(function(dt)
 	local direction = Vector3.zero
 	if forward ~= 0 or strafe ~= 0 then
 		direction = flatLook * forward + flatRight * strafe
-		if direction.Magnitude > 1 then direction = direction.Unit end
 	end
-	if math.abs(look.Y) > FLY_PITCH_DEADZONE then
-		direction = direction + Vector3.new(0, look.Y, 0)
-		if direction.Magnitude > 1 then direction = direction.Unit end
+	local up = 0
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+		up = up + 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+		up = up - 1
+	end
+	if up ~= 0 then
+		direction = direction + Vector3.new(0, up, 0)
+	end
+	if direction.Magnitude > 1 then
+		direction = direction.Unit
 	end
 
 	local newPos = root.Position + direction * fly.speed * dt
@@ -427,7 +433,37 @@ onFrame(function()
 	end
 end)
 
--- 기능 4: 플레이어 순간이동
+-- 기능 4: 연사 속도
+
+local rapidfire = {
+	active = false,
+	rate = 30,
+	accumulator = 0,
+}
+
+onFrame(function(dt)
+	if not rapidfire.active then
+		return
+	end
+	local character = LP.Character
+	if not character then
+		return
+	end
+	local tool = character:FindFirstChildOfClass("Tool")
+	if not tool then
+		return
+	end
+	rapidfire.accumulator = rapidfire.accumulator + dt
+	local interval = 1 / math.max(rapidfire.rate, 1)
+	while rapidfire.accumulator >= interval do
+		rapidfire.accumulator = rapidfire.accumulator - interval
+		pcall(function()
+			tool:Activate()
+		end)
+	end
+end)
+
+-- 기능 5: 플레이어 순간이동
 
 local teleport = {
 	selected = nil,
@@ -468,7 +504,7 @@ for _, guiName in ipairs({ "HubGui", "HubEspGui" }) do
 	end
 end
 
--- 기능 5: 플레이어 ESP (박스 · 이름 · 거리 · 체력바)
+-- 기능 6: 플레이어 ESP (박스 · 이름 · 거리 · 체력바)
 
 local esp = {
 	active = false,
@@ -870,7 +906,7 @@ onFrame(function()
 	updateEsp()
 end)
 
--- 기능 6: 에임봇 (켜짐 또는 에임 키 누르는 중 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
+-- 기능 7: 에임봇 (켜짐 또는 에임 키 누르는 중 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
 
 local aimbot = {
 	active = false,
@@ -1073,6 +1109,7 @@ new("Frame", {
 	Position = UDim2.new(0, 0, 1, -1),
 	Size = UDim2.new(1, 0, 0, 1),
 	BackgroundColor3 = Theme.Stroke,
+	BackgroundTransparency = 0.4,
 	BorderSizePixel = 0,
 	Parent = titleBar,
 })
@@ -2093,6 +2130,17 @@ local function buildIngamePanel(panel)
 		Parent = aimKeyRow,
 	})
 	makeKeybindButton(aimKeyRow, "aim", Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0), UDim2.fromOffset(96, 22))
+
+	local rapidSection = createSection(scroll, 3, "연사 속도", "장착 중인 도구를 초당 지정 횟수만큼 강제 발동")
+	createSectionToggle(rapidSection, 1, "연사 속도 향상", false, function(enabled)
+		rapidfire.active = enabled
+		rapidfire.accumulator = 0
+	end)
+	createSectionSlider(rapidSection, 2, "초당 발동 (회/초)", 5, 120, rapidfire.rate, function(value)
+		return tostring(value) .. "회/초"
+	end, function(value)
+		rapidfire.rate = value
+	end)
 end
 
 local function buildHubPanel(panel)
@@ -2278,6 +2326,7 @@ shutdown = function()
 	fly:set(false)
 	noclip:set(false)
 	speed:reset()
+	rapidfire.active = false
 	esp:set(false)
 	aimbotKeyDown = false
 	aimbot:set(false)

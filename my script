@@ -1,5 +1,5 @@
 -- dks 허브: 플레이어 기능 허브 (플라이 / 플라이 속도 / 벽뚫 / 이동 속도 / 순간이동)
--- 조작: WASD 이동, Space 상승, Ctrl/Shift 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (둘 다 변경 가능)
+-- 조작: WASD 이동, 화면 위/아래로 상승/하강, E 플라이 토글, 우측 Shift 허브 창 토글 (둘 다 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -113,16 +113,12 @@ local function getCharacterParts()
 end
 
 local function readAxes()
-	local forward, strafe, vertical = 0, 0, 0
+	local forward, strafe = 0, 0
 
 	if UserInputService:IsKeyDown(Enum.KeyCode.W) then forward = forward + 1 end
 	if UserInputService:IsKeyDown(Enum.KeyCode.S) then forward = forward - 1 end
 	if UserInputService:IsKeyDown(Enum.KeyCode.D) then strafe = strafe + 1 end
 	if UserInputService:IsKeyDown(Enum.KeyCode.A) then strafe = strafe - 1 end
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical = vertical + 1 end
-	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
-		vertical = vertical - 1
-	end
 
 	if UserInputService.GamepadEnabled then
 		local ok, state = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
@@ -137,23 +133,27 @@ local function readAxes()
 		end
 	end
 
-	return forward, strafe, vertical
+	return forward, strafe
 end
 
 local function getMoveVector()
-	local forward, strafe, vertical = readAxes()
+	local forward, strafe = readAxes()
 	local direction = Vector3.zero
+	local vertical = 0
 	local camera = workspace.CurrentCamera
 
-	if camera and (forward ~= 0 or strafe ~= 0) then
+	if camera then
 		local look = camera.CFrame.LookVector
 		local right = camera.CFrame.RightVector
-		local flatLook = Vector3.new(look.X, 0, look.Z)
-		local flatRight = Vector3.new(right.X, 0, right.Z)
-		if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit end
-		if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit end
-		direction = flatLook * forward + flatRight * strafe
-		if direction.Magnitude > 1 then direction = direction.Unit end
+		vertical = math.clamp(look.Y, -1, 1)
+		if forward ~= 0 or strafe ~= 0 then
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			local flatRight = Vector3.new(right.X, 0, right.Z)
+			if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit end
+			if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit end
+			direction = flatLook * forward + flatRight * strafe
+			if direction.Magnitude > 1 then direction = direction.Unit end
+		end
 	end
 
 	if direction.Magnitude == 0 then
@@ -167,7 +167,7 @@ local function getMoveVector()
 		end
 	end
 
-	return direction, math.clamp(vertical, -1, 1)
+	return direction, vertical
 end
 
 -- 키 설정
@@ -246,8 +246,6 @@ end
 
 -- 기능 1: 플라이 (CFrame 비행)
 
-local FLY_VERTICAL_FACTOR = 0.8
-
 local fly = {
 	active = false,
 	speed = 120,
@@ -281,7 +279,7 @@ onFrame(function(dt)
 		humanoid.PlatformStand = true
 	end
 	local direction, vertical = getMoveVector()
-	local velocity = direction * fly.speed + Vector3.new(0, vertical * fly.speed * FLY_VERTICAL_FACTOR, 0)
+	local velocity = direction * fly.speed + Vector3.new(0, vertical * fly.speed, 0)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 	root.CFrame = root.CFrame + velocity * dt

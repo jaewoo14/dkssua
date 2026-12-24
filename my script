@@ -74,7 +74,7 @@ local function pad(parent, top, right, bottom, left)
 	return new("UIPadding", {
 		PaddingTop = UDim.new(0, top),
 		PaddingRight = UDim.new(0, right or top),
-		PaddingBottom = UDim.new(0, bottom or top),
+		PaddingBottom = UDim.new(0, bottom or right or top),
 		PaddingLeft = UDim.new(0, left or right or top),
 		Parent = parent,
 	})
@@ -251,98 +251,40 @@ local function onFrame(hook)
 	table.insert(frameHooks, hook)
 end
 
--- 기능 1: 플라이 (BodyVelocity + BodyGyro 비행 · 마찰 제거 · 카메라 방향 회전)
+-- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · 시점 피치 따라 상승/하강 · 카메라 방향 회전)
 
-local FLY_PITCH_DEADZONE = 0.2
-local FLY_VELOCITY_NAME = "dksFlyVelocity"
-local FLY_GYRO_NAME = "dksFlyGyro"
+local FLY_PITCH_DEADZONE = 0.08
 
 local fly = {
 	active = false,
 	speed = 120,
-	velocity = Vector3.zero,
-	frictionSaved = {},
 }
-
-local function restoreFlyFriction()
-	for part, props in pairs(fly.frictionSaved) do
-		if part.Parent then
-			part.CustomPhysicalProperties = props or nil
-		end
-	end
-	table.clear(fly.frictionSaved)
-end
-
-local function applyZeroFriction(character)
-	for _, descendant in ipairs(character:GetDescendants()) do
-		if descendant:IsA("BasePart") and fly.frictionSaved[descendant] == nil then
-			fly.frictionSaved[descendant] = descendant.CustomPhysicalProperties or false
-			descendant.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 1, 1)
-		end
-	end
-end
-
-local function removeFlyBodies()
-	local character = LP.Character
-	if not character then
-		return
-	end
-	for _, descendant in ipairs(character:GetDescendants()) do
-		if descendant.Name == FLY_VELOCITY_NAME or descendant.Name == FLY_GYRO_NAME then
-			descendant:Destroy()
-		end
-	end
-end
-
-local function ensureFlyBodies(root)
-	local velocity = root:FindFirstChild(FLY_VELOCITY_NAME)
-	if not velocity then
-		velocity = new("BodyVelocity", {
-			Name = FLY_VELOCITY_NAME,
-			MaxForce = Vector3.new(1e6, 1e6, 1e6),
-			P = 1250,
-			Velocity = Vector3.zero,
-			Parent = root,
-		})
-	end
-	local gyro = root:FindFirstChild(FLY_GYRO_NAME)
-	if not gyro then
-		gyro = new("BodyGyro", {
-			Name = FLY_GYRO_NAME,
-			P = 1e5,
-			D = 500,
-			MaxTorque = Vector3.new(1e9, 1e9, 1e9),
-			CFrame = root.CFrame,
-			Parent = root,
-		})
-	end
-	return velocity, gyro
-end
 
 function fly:set(enabled)
 	self.active = enabled
-	self.velocity = Vector3.zero
 	local humanoid, root = getCharacterParts()
 	if enabled then
 		if humanoid then
 			humanoid.PlatformStand = true
 		end
 		if root then
+			root.Anchored = true
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	else
+		if root then
 			root.Anchored = false
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.AssemblyAngularVelocity = Vector3.zero
-			ensureFlyBodies(root)
 		end
-	else
-		removeFlyBodies()
-		restoreFlyFriction()
 		if humanoid then
 			humanoid.PlatformStand = false
 		end
 	end
 end
 
-onFrame(function()
+onFrame(function(dt)
 	if not fly.active then
 		return
 	end
@@ -363,33 +305,41 @@ onFrame(function()
 			humanoid.PlatformStand = true
 		end
 	end
-	if root.Anchored then
-		root.Anchored = false
+	if not root.Anchored then
+		root.Anchored = true
 	end
-	applyZeroFriction(character)
-	local bodyVelocity, bodyGyro = ensureFlyBodies(root)
-	local direction, vertical = getMoveVector()
-	if math.abs(vertical) < FLY_PITCH_DEADZONE then
-		vertical = 0
-	elseif vertical > 0 then
-		vertical = (vertical - FLY_PITCH_DEADZONE) / (1 - FLY_PITCH_DEADZONE)
-	else
-		vertical = (vertical + FLY_PITCH_DEADZONE) / (1 - FLY_PITCH_DEADZONE)
-	end
-	local target = direction * fly.speed + Vector3.new(0, vertical * fly.speed, 0)
-	fly.velocity = target
-	bodyVelocity.Velocity = target
-	root.AssemblyLinearVelocity = target
-	root.AssemblyAngularVelocity = Vector3.zero
 
 	local camera = workspace.CurrentCamera
-	if camera then
-		local look = camera.CFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		if flat.Magnitude > 1e-3 then
-			bodyGyro.CFrame = CFrame.lookAt(root.Position, root.Position + flat.Unit)
-		end
+	if not camera then
+		return
 	end
+	local camCF = camera.CFrame
+	local look = camCF.LookVector
+	local forward, strafe = readAxes()
+
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit else flatLook = Vector3.zero end
+	local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+	if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit else flatRight = Vector3.zero end
+
+	local direction = Vector3.zero
+	if forward ~= 0 or strafe ~= 0 then
+		direction = flatLook * forward + flatRight * strafe
+		if direction.Magnitude > 1 then direction = direction.Unit end
+	end
+	if math.abs(look.Y) > FLY_PITCH_DEADZONE then
+		direction = direction + Vector3.new(0, look.Y, 0)
+		if direction.Magnitude > 1 then direction = direction.Unit end
+	end
+
+	local newPos = root.Position + direction * fly.speed * dt
+	if flatLook.Magnitude > 1e-3 then
+		root.CFrame = CFrame.lookAt(newPos, newPos + flatLook)
+	else
+		root.CFrame = CFrame.new(newPos) * (root.CFrame - root.CFrame.Position)
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
 end)
 
 -- 기능 2: 벽뚫 (노클립)
@@ -1123,7 +1073,6 @@ new("Frame", {
 	Position = UDim2.new(0, 0, 1, -1),
 	Size = UDim2.new(1, 0, 0, 1),
 	BackgroundColor3 = Theme.Stroke,
-	BackgroundTransparency = 0.4,
 	BorderSizePixel = 0,
 	Parent = titleBar,
 })

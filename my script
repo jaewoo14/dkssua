@@ -246,13 +246,18 @@ end
 
 -- 기능 1: 플라이 (CFrame 비행)
 
+local FLY_PITCH_DEADZONE = 0.2
+local FLY_SMOOTHING = 12
+
 local fly = {
 	active = false,
 	speed = 120,
+	velocity = Vector3.zero,
 }
 
 function fly:set(enabled)
 	self.active = enabled
+	self.velocity = Vector3.zero
 	local humanoid, root = getCharacterParts()
 	if enabled then
 		if humanoid then
@@ -279,10 +284,18 @@ onFrame(function(dt)
 		humanoid.PlatformStand = true
 	end
 	local direction, vertical = getMoveVector()
-	local velocity = direction * fly.speed + Vector3.new(0, vertical * fly.speed, 0)
+	if math.abs(vertical) < FLY_PITCH_DEADZONE then
+		vertical = 0
+	elseif vertical > 0 then
+		vertical = (vertical - FLY_PITCH_DEADZONE) / (1 - FLY_PITCH_DEADZONE)
+	else
+		vertical = (vertical + FLY_PITCH_DEADZONE) / (1 - FLY_PITCH_DEADZONE)
+	end
+	local target = direction * fly.speed + Vector3.new(0, vertical * fly.speed, 0)
+	fly.velocity = fly.velocity:Lerp(target, 1 - math.exp(-FLY_SMOOTHING * dt))
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
-	root.CFrame = root.CFrame + velocity * dt
+	root.CFrame = root.CFrame + fly.velocity * dt
 end)
 
 -- 기능 2: 벽뚫 (노클립)

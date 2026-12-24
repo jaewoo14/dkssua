@@ -181,6 +181,7 @@ end
 local keybinds = {
 	fly = Enum.KeyCode.E,
 	hub = Enum.KeyCode.RightShift,
+	aim = Enum.KeyCode.F,
 }
 
 local keyCapture = nil
@@ -827,23 +828,24 @@ onFrame(function()
 	updateEsp()
 end)
 
--- 기능 6: 에임봇 (켜면 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
+-- 기능 6: 에임봇 (켜짐 또는 에임 키 누르는 중 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
 
 local aimbot = {
 	active = false,
 	radius = 200,
+	maxDistance = 250,
 	fovVisible = false,
 }
 
+local aimbotKeyDown = false
 local aimbotSavedCameraType = nil
 
-function aimbot:set(enabled)
-	self.active = enabled
+local function setAimbotCameraLocked(locked)
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
 	end
-	if enabled then
+	if locked then
 		if camera.CameraType == Enum.CameraType.Custom then
 			aimbotSavedCameraType = camera.CameraType
 			camera.CameraType = Enum.CameraType.Scriptable
@@ -853,6 +855,13 @@ function aimbot:set(enabled)
 			camera.CameraType = aimbotSavedCameraType
 		end
 		aimbotSavedCameraType = nil
+	end
+end
+
+function aimbot:set(enabled)
+	self.active = enabled
+	if not enabled and not aimbotKeyDown then
+		setAimbotCameraLocked(false)
 	end
 end
 
@@ -924,17 +933,22 @@ local function findPlayerInFov(radius, maxDistance)
 end
 
 local function aimbotStep()
-	if not aimbot.active then
+	if not aimbot.active and not aimbotKeyDown then
+		setAimbotCameraLocked(false)
 		return
 	end
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
 	end
-	local head = findPlayerInFov(aimbot.radius, math.huge)
+	local head = findPlayerInFov(aimbot.radius, aimbot.maxDistance)
 	if not head then
+		if not aimbot.active then
+			setAimbotCameraLocked(false)
+		end
 		return
 	end
+	setAimbotCameraLocked(true)
 	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, head.Position)
 end
 
@@ -2001,7 +2015,7 @@ local function buildIngamePanel(panel)
 		esp.teamFilter = enabled
 	end)
 
-	local aimSection = createSection(scroll, 2, "에임봇", "켜면 가장 가까운 대상에게 에임 고정 (나 · 같은 팀 제외)")
+	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키 누르는 중 가장 가까운 대상 (나 · 같은 팀 제외)")
 	createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
 		aimbot:set(enabled)
 	end)
@@ -2011,10 +2025,33 @@ local function buildIngamePanel(panel)
 		aimbot.radius = value
 		refreshFovCircle()
 	end)
-	createSectionToggle(aimSection, 3, "범위 표시", false, function(enabled)
+	createSectionSlider(aimSection, 3, "최대 거리 (m)", 20, 1000, aimbot.maxDistance, function(value)
+		return tostring(value) .. "m"
+	end, function(value)
+		aimbot.maxDistance = value
+	end)
+	createSectionToggle(aimSection, 4, "범위 표시", false, function(enabled)
 		aimbot.fovVisible = enabled
 		refreshFovCircle()
 	end)
+
+	local aimKeyRow = new("Frame", {
+		LayoutOrder = 5,
+		Size = UDim2.new(1, 0, 0, 26),
+		BackgroundTransparency = 1,
+		Parent = aimSection,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(1, -110, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "에임 키 (누르는 중 고정)",
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = aimKeyRow,
+	})
+	makeKeybindButton(aimKeyRow, "aim", Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0), UDim2.fromOffset(96, 22))
 end
 
 local function buildHubPanel(panel)
@@ -2169,10 +2206,18 @@ holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed
 	if gameProcessed then
 		return
 	end
-	if input.KeyCode == keybinds.fly then
+	if input.KeyCode == keybinds.aim then
+		aimbotKeyDown = true
+	elseif input.KeyCode == keybinds.fly then
 		setFlyToggle(not fly.active, true)
 	elseif input.KeyCode == keybinds.hub then
 		toggleWindow()
+	end
+end))
+
+holdConnection(UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == keybinds.aim then
+		aimbotKeyDown = false
 	end
 end))
 
@@ -2193,6 +2238,7 @@ shutdown = function()
 	noclip:set(false)
 	speed:reset()
 	esp:set(false)
+	aimbotKeyDown = false
 	aimbot:set(false)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)

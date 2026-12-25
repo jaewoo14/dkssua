@@ -11,7 +11,7 @@ local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
 
-local HUB_NAME = "dks 허브"
+local HUB_NAME = "제원 허브"
 local HUB_VERSION = "v2.1"
 
 local WINDOW_WIDTH = 640

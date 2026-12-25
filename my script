@@ -172,10 +172,47 @@ local function getMoveVector()
 	return direction, vertical
 end
 
--- 팀 체크
+-- 팀 체크 (Team 객체 · TeamColor · 팀 속성 중 하나라도 같으면 같은 팀)
+
+local TEAM_ATTRIBUTE_KEYS = { "Team", "TeamId", "TeamName", "TeamType", "TeamSide", "Side", "MatchTeam" }
+
+local function getAttributeFrom(instance, key)
+	if instance then
+		local value = instance:GetAttribute(key)
+		if value ~= nil then
+			return value
+		end
+	end
+	return nil
+end
 
 local function isSameTeam(player)
-	return player.Team ~= nil and LP.Team ~= nil and player.Team == LP.Team
+	if player == LP then
+		return true
+	end
+	if player.Team ~= nil and LP.Team ~= nil and player.Team == LP.Team then
+		return true
+	end
+	local color = player.TeamColor
+	if color ~= nil and color ~= Enum.TeamColor.White and LP.TeamColor == color then
+		return true
+	end
+	local myChar = LP.Character
+	local char = player.Character
+	for _, key in ipairs(TEAM_ATTRIBUTE_KEYS) do
+		local mine = getAttributeFrom(LP, key)
+		if mine == nil then
+			mine = getAttributeFrom(myChar, key)
+		end
+		local theirs = getAttributeFrom(player, key)
+		if theirs == nil then
+			theirs = getAttributeFrom(char, key)
+		end
+		if mine ~= nil and theirs ~= nil and mine == theirs then
+			return true
+		end
+	end
+	return false
 end
 
 -- 키 설정

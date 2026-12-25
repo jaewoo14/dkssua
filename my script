@@ -1,5 +1,5 @@
--- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP / 에임봇)
--- 조작: WASD 이동, Space 상승 / LeftCtrl 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
+-- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 무한 점프 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP / 에임봇)
+-- 조작: 플라이 WASD + 시야 방향 비행, E 플라이 토글, Q 에임 고정 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -183,12 +183,13 @@ end
 local keybinds = {
 	fly = Enum.KeyCode.E,
 	hub = Enum.KeyCode.RightShift,
-	aim = Enum.KeyCode.F,
+	aim = Enum.KeyCode.Q,
 }
 
 local keyCapture = nil
 local keybindButtons = {}
 local setFlyToggle
+local setAimToggle
 local toggleWindow
 local setWindowVisible
 local setHubVisibleToggle
@@ -253,7 +254,7 @@ local function onFrame(hook)
 	table.insert(frameHooks, hook)
 end
 
--- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · Space 상승 / LeftCtrl 하강 · 카메라 방향 회전)
+-- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · 시야 방향으로 비행 · 카메라 방향 회전)
 
 local fly = {
 	active = false,
@@ -323,22 +324,10 @@ onFrame(function(dt)
 
 	local flatLook = Vector3.new(look.X, 0, look.Z)
 	if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit else flatLook = Vector3.zero end
-	local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
-	if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit else flatRight = Vector3.zero end
 
 	local direction = Vector3.zero
 	if forward ~= 0 or strafe ~= 0 then
-		direction = flatLook * forward + flatRight * strafe
-	end
-	local up = 0
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-		up = up + 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-		up = up - 1
-	end
-	if up ~= 0 then
-		direction = direction + Vector3.new(0, up, 0)
+		direction = camCF.LookVector * forward + camCF.RightVector * strafe
 	end
 	if direction.Magnitude > 1 then
 		direction = direction.Unit
@@ -394,7 +383,30 @@ onFrame(function()
 	end
 end)
 
--- 기능 3: 이동 속도
+-- 기능 3: 무한 점프
+
+local infiniteJump = {
+	active = false,
+}
+
+onFrame(function()
+	if not infiniteJump.active or fly.active then
+		return
+	end
+	local humanoid, root = getCharacterParts()
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+		local state = humanoid:GetState()
+		if state == Enum.HumanoidStateType.Freefall then
+			humanoid.Jump = true
+			humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end
+end)
+
+-- 기능 4: 이동 속도
 
 local speed = {
 	target = nil,
@@ -420,27 +432,38 @@ function speed:reset()
 	self.target = nil
 end
 
-onFrame(function()
+onFrame(function(dt)
 	if speed.target == nil or fly.active then
 		return
 	end
 	local humanoid, root = getCharacterParts()
-	if not humanoid or not root then
+	if not humanoid or not root or humanoid.Health <= 0 then
 		return
 	end
 	if humanoid.WalkSpeed ~= speed.target then
 		humanoid.WalkSpeed = speed.target
 	end
-	local move = humanoid.MoveDirection
-	local flat = Vector3.new(move.X, 0, move.Z)
-	if flat.Magnitude > 0.05 then
-		local dir = flat.Unit
-		local velocity = root.AssemblyLinearVelocity
-		root.AssemblyLinearVelocity = Vector3.new(dir.X * speed.target, velocity.Y, dir.Z * speed.target)
+	-- 시작 전 고정 상태에서도 속도가 먹히도록 CFrame 으로 추가 이동
+	local forward, strafe = readAxes()
+	if forward ~= 0 or strafe ~= 0 then
+		local camera = workspace.CurrentCamera
+		if camera then
+			local look = camera.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit else flatLook = Vector3.zero end
+			local flatRight = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+			if flatRight.Magnitude > 1e-3 then flatRight = flatRight.Unit else flatRight = Vector3.zero end
+			local dir = flatLook * forward + flatRight * strafe
+			if dir.Magnitude > 1 then dir = dir.Unit end
+			local extra = math.max(speed.target - speed.base, 0)
+			if extra > 0 then
+				root.CFrame = root.CFrame + dir * extra * dt
+			end
+		end
 	end
 end)
 
--- 기능 4: 연사 속도
+-- 기능 5: 연사 속도
 
 local rapidfire = {
 	active = false,
@@ -470,7 +493,7 @@ onFrame(function(dt)
 	end
 end)
 
--- 기능 5: 플레이어 순간이동
+-- 기능 6: 플레이어 순간이동
 
 local teleport = {
 	selected = nil,
@@ -511,7 +534,7 @@ for _, guiName in ipairs({ "HubGui", "HubEspGui", "HubNotifyGui" }) do
 	end
 end
 
--- 기능 6: 플레이어 ESP (박스 · 이름 · 거리 · 체력바)
+-- 기능 7: 플레이어 ESP (박스 · 이름 · 거리 · 체력바)
 
 local esp = {
 	active = false,
@@ -937,7 +960,7 @@ onFrame(function()
 	updateEsp()
 end)
 
--- 기능 7: 에임봇 (켜짐 또는 에임 키 누르는 중 가장 가까운 대상에게 에임 고정 · 나와 같은 팀 제외)
+-- 기능 8: 에임봇 (켜짐 상태면 가장 가까운 대상에게 에임 고정 · Q 토글로 켜기/끄기 · 나와 같은 팀 제외)
 
 local aimbot = {
 	active = false,
@@ -949,7 +972,6 @@ local aimbot = {
 	fovColorB = 255,
 }
 
-local aimbotKeyDown = false
 local aimbotSavedCameraType = nil
 
 local function setAimbotCameraLocked(locked)
@@ -972,7 +994,7 @@ end
 
 function aimbot:set(enabled)
 	self.active = enabled
-	if not enabled and not aimbotKeyDown then
+	if not enabled then
 		setAimbotCameraLocked(false)
 	end
 	notify("에임 고정", enabled and "켜짐" or "꺼짐")
@@ -1047,7 +1069,7 @@ local function findPlayerInFov(radius, maxDistance)
 end
 
 local function aimbotStep()
-	if not aimbot.active and not aimbotKeyDown then
+	if not aimbot.active then
 		setAimbotCameraLocked(false)
 		return
 	end
@@ -1057,9 +1079,7 @@ local function aimbotStep()
 	end
 	local head = findPlayerInFov(aimbot.radius, aimbot.maxDistance)
 	if not head then
-		if not aimbot.active then
-			setAimbotCameraLocked(false)
-		end
+		setAimbotCameraLocked(false)
 		return
 	end
 	setAimbotCameraLocked(true)
@@ -1182,6 +1202,7 @@ local function saveConfig()
 		},
 		flySpeed = fly.speed,
 		moveSpeed = speed.target,
+		infiniteJump = infiniteJump.active,
 		esp = {
 			showName = esp.showName,
 			showDistance = esp.showDistance,
@@ -1253,6 +1274,9 @@ local function loadConfig()
 	end
 	if type(data.moveSpeed) == "number" and data.moveSpeed >= 16 then
 		speed:set(math.clamp(math.floor(data.moveSpeed + 0.5), 16, 300))
+	end
+	if type(data.infiniteJump) == "boolean" then
+		infiniteJump.active = data.infiniteJump
 	end
 	if type(data.esp) == "table" then
 		local saved = data.esp
@@ -2299,7 +2323,12 @@ local function buildPlayerPanel(panel)
 		speed:set(value)
 	end)
 
-	createTeleportCard(scroll, 5)
+	createToggleCard(scroll, 5, "무한 점프", "공중에서 점프 키를 누르는 동안 계속 점프", function(enabled)
+		infiniteJump.active = enabled
+		notify("무한 점프", enabled and "켜짐" or "꺼짐")
+	end)
+
+	createTeleportCard(scroll, 6)
 end
 
 local function buildIngamePanel(panel)
@@ -2350,10 +2379,11 @@ local function buildIngamePanel(panel)
 		refreshEspColor()
 	end)
 
-	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키 누르는 중 가장 가까운 대상 (나 · 같은 팀 제외)")
-	createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
+	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키로 토글 (나 · 같은 팀 제외)")
+	local _, setAimState = createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
 		aimbot:set(enabled)
 	end)
+	setAimToggle = setAimState
 	createSectionSlider(aimSection, 2, "조준 범위 (픽셀)", 20, 600, aimbot.radius, function(value)
 		return tostring(value)
 	end, function(value)
@@ -2391,7 +2421,7 @@ local function buildIngamePanel(panel)
 	new("TextLabel", {
 		Size = UDim2.new(1, -110, 1, 0),
 		BackgroundTransparency = 1,
-		Text = "에임 키 (누르는 중 고정)",
+		Text = "에임 키 (누르면 고정 토글)",
 		TextColor3 = Theme.Text,
 		Font = Enum.Font.Gotham,
 		TextSize = 13,
@@ -2591,17 +2621,11 @@ holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed
 		return
 	end
 	if input.KeyCode == keybinds.aim then
-		aimbotKeyDown = true
+		setAimToggle(not aimbot.active, true)
 	elseif input.KeyCode == keybinds.fly then
 		setFlyToggle(not fly.active, true)
 	elseif input.KeyCode == keybinds.hub then
 		toggleWindow()
-	end
-end))
-
-holdConnection(UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == keybinds.aim then
-		aimbotKeyDown = false
 	end
 end))
 
@@ -2623,8 +2647,8 @@ shutdown = function()
 	noclip:set(false)
 	speed:reset()
 	rapidfire.active = false
+	infiniteJump.active = false
 	esp:set(false)
-	aimbotKeyDown = false
 	aimbot:set(false)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)

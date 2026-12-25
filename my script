@@ -1,4 +1,4 @@
--- dks 허브 v2.0 (벨붕 에디션): 플라이 / 벨로시티 부스트 / 점프 파워 / 무한 점프 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP+하이라이트 / 에임봇(부드러움·자동발사) / 사일런트 에임(시각화) / 트리거봇 / 크로스헤어 / 히트박스 확대 / FOV 체인저 / 3인칭 / 원클릭 벨붕 모드
+-- dks 허브 v2.1: 플라이 / 벨로시티 부스트 / 점프 파워 / 무한 점프 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP+하이라이트 / 에임봇(부드러움·자동발사) / 사일런트 에임(시각화) / 트리거봇 / 크로스헤어 / 히트박스 확대 / FOV 체인저 / 3인칭
 -- 조작: 플라이 WASD + 시야 방향 비행, E 플라이 토글, R 벨로시티 부스트 토글, Q 에임 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
@@ -12,7 +12,7 @@ local HttpService = game:GetService("HttpService")
 local LP = Players.LocalPlayer
 
 local HUB_NAME = "dks 허브"
-local HUB_VERSION = "v2.0"
+local HUB_VERSION = "v2.1"
 
 local WINDOW_WIDTH = 640
 local WINDOW_HEIGHT = 540
@@ -114,6 +114,50 @@ local function getCharacterParts()
 	return character:FindFirstChildOfClass("Humanoid"), character:FindFirstChild("HumanoidRootPart")
 end
 
+-- 발사 헬퍼: 실행기 마우스 클릭 우선, 없으면 장착 도구 Activate
+
+local function hasMouseClickSupport()
+	return type(mouse1click) == "function"
+		or (type(mouse1press) == "function" and type(mouse1release) == "function")
+end
+
+local function clickMouse()
+	if type(mouse1click) == "function" then
+		pcall(mouse1click)
+		return true
+	end
+	if type(mouse1press) == "function" and type(mouse1release) == "function" then
+		pcall(function()
+			mouse1press()
+			mouse1release()
+		end)
+		return true
+	end
+	return false
+end
+
+local function getEquippedTool()
+	local character = LP.Character
+	if not character then
+		return nil
+	end
+	return character:FindFirstChildWhichIsA("Tool", true)
+end
+
+local function fireWeapon()
+	if clickMouse() then
+		return true
+	end
+	local tool = getEquippedTool()
+	if tool then
+		pcall(function()
+			tool:Activate()
+		end)
+		return true
+	end
+	return false
+end
+
 local function readAxes()
 	local forward, strafe = 0, 0
 
@@ -128,8 +172,8 @@ local function readAxes()
 			for _, input in ipairs(state) do
 				if input.KeyCode == Enum.KeyCode.Thumbstick1 then
 					local pos = input.Position
-					if math.abs(pos.X) > 0.12 then strafe = strafe + pos.X end
-					if math.abs(pos.Y) > 0.12 then forward = forward + pos.Y end
+					if math.abs(pos.X) > 0.3 then strafe = strafe + pos.X end
+					if math.abs(pos.Y) > 0.3 then forward = forward + pos.Y end
 				end
 			end
 		end
@@ -172,9 +216,27 @@ local function getMoveVector()
 	return direction, vertical
 end
 
--- 팀 체크 (Team 객체 · TeamColor · 팀 속성 중 하나라도 같으면 같은 팀)
+-- 팀 체크 (Team 객체와 의미 있는 팀 속성이 같을 때만 같은 팀 · ESP 팀원 제외용)
 
 local TEAM_ATTRIBUTE_KEYS = { "Team", "TeamId", "TeamName", "TeamType", "TeamSide", "Side", "MatchTeam" }
+
+local NEUTRAL_TEAM_VALUES = {
+	[""] = true, ["none"] = true, ["ffa"] = true, ["freeforall"] = true, ["free for all"] = true,
+	["solo"] = true, ["neutral"] = true, ["spectator"] = true, ["all"] = true, ["0"] = true, ["-1"] = true,
+}
+
+local function isMeaningfulTeamValue(value)
+	if value == nil or value == false then
+		return false
+	end
+	if type(value) == "number" then
+		return value > 0
+	end
+	if type(value) == "string" then
+		return not NEUTRAL_TEAM_VALUES[string.lower(value)]
+	end
+	return true
+end
 
 local function getAttributeFrom(instance, key)
 	if instance then
@@ -190,12 +252,10 @@ local function isSameTeam(player)
 	if player == LP then
 		return true
 	end
-	if player.Team ~= nil and LP.Team ~= nil and player.Team == LP.Team then
-		return true
-	end
-	local color = player.TeamColor
-	if color ~= nil and color ~= Enum.TeamColor.White and LP.TeamColor == color then
-		return true
+	if player.Team ~= nil and LP.Team ~= nil then
+		if player.Team == LP.Team then
+			return true
+		end
 	end
 	local myChar = LP.Character
 	local char = player.Character
@@ -208,7 +268,7 @@ local function isSameTeam(player)
 		if theirs == nil then
 			theirs = getAttributeFrom(char, key)
 		end
-		if mine ~= nil and theirs ~= nil and mine == theirs then
+		if mine ~= nil and theirs ~= nil and isMeaningfulTeamValue(mine) and isMeaningfulTeamValue(theirs) and mine == theirs then
 			return true
 		end
 	end
@@ -306,11 +366,13 @@ local function syncUi(name, state)
 	end
 end
 
--- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · 시야 방향으로 비행 · 카메라 방향 회전)
+-- 기능 1: 플라이 (CFrame 직접 이동 · 시야 방향 비행 · 토글 직후 입력 초기화로 자동 전진 방지)
 
 local fly = {
 	active = false,
 	speed = 120,
+	needRelease = true,
+	releaseDeadline = 0,
 }
 
 function fly:set(enabled)
@@ -318,6 +380,8 @@ function fly:set(enabled)
 		return
 	end
 	self.active = enabled
+	self.needRelease = true
+	self.releaseDeadline = os.clock() + 0.4
 	local humanoid, root = getCharacterParts()
 	if enabled then
 		if humanoid then
@@ -336,6 +400,9 @@ function fly:set(enabled)
 		end
 		if humanoid then
 			humanoid.PlatformStand = false
+			pcall(function()
+				humanoid:ChangeState(Enum.HumanoidStateType.Running)
+			end)
 		end
 	end
 	notify("플라이", self.active and "켜짐" or "꺼짐")
@@ -373,6 +440,18 @@ onFrame(function(dt)
 	local camCF = camera.CFrame
 	local look = camCF.LookVector
 	local forward, strafe = readAxes()
+
+	-- 토글 직후 키를 한 번 떼거나 0.4초가 지날 때까지는 이동하지 않음 (잔류 입력으로 앞으로 튀는 것 방지)
+	if fly.needRelease then
+		if (forward == 0 and strafe == 0) or os.clock() >= fly.releaseDeadline then
+			fly.needRelease = false
+		end
+		if fly.needRelease then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			return
+		end
+	end
 
 	local flatLook = Vector3.new(look.X, 0, look.Z)
 	if flatLook.Magnitude > 1e-3 then flatLook = flatLook.Unit else flatLook = Vector3.zero end
@@ -565,7 +644,7 @@ onFrame(function()
 	end
 end)
 
--- 기능 4-2: 벨로시티 부스트 (보는 방향으로 매 프레임 속도를 강제로 밀어 넣음)
+-- 기능 4-2: 벨로시티 부스트 (이동 키를 누르는 동안만 보는 방향으로 속도를 밀어 넣음)
 
 local velocityBoost = {
 	active = false,
@@ -592,10 +671,23 @@ onFrame(function()
 	if not camera then
 		return
 	end
+	local forward, strafe = readAxes()
+	if forward == 0 and strafe == 0 then
+		return
+	end
 	local look = camera.CFrame.LookVector
+	local right = camera.CFrame.RightVector
+	local dir = Vector3.new(look.X * forward + right.X * strafe, 0, look.Z * forward + right.Z * strafe)
+	if dir.Magnitude < 1e-3 then
+		return
+	end
+	dir = dir.Unit
 	local current = root.AssemblyLinearVelocity
-	local targetY = math.max(current.Y, look.Y * velocityBoost.value * 0.5)
-	root.AssemblyLinearVelocity = Vector3.new(look.X * velocityBoost.value, targetY, look.Z * velocityBoost.value)
+	local targetY = current.Y
+	if forward ~= 0 then
+		targetY = math.max(current.Y, dir.Y * velocityBoost.value * 0.5)
+	end
+	root.AssemblyLinearVelocity = Vector3.new(dir.X * velocityBoost.value, targetY, dir.Z * velocityBoost.value)
 end)
 
 -- 기능 5: 연사 속도
@@ -614,17 +706,13 @@ onFrame(function(dt)
 	if not character then
 		return
 	end
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool then
-		return
-	end
 	rapidfire.accumulator = rapidfire.accumulator + dt
 	local interval = 1 / math.max(rapidfire.rate, 1)
 	while rapidfire.accumulator >= interval do
 		rapidfire.accumulator = rapidfire.accumulator - interval
-		pcall(function()
-			tool:Activate()
-		end)
+		if not fireWeapon() then
+			break
+		end
 	end
 end)
 
@@ -1205,7 +1293,8 @@ onFrame(function()
 	updateEsp()
 end)
 
--- 기능 8: 에임봇 (켜짐 상태면 가장 가까운 대상에게 에임 고정 · Q 토글로 켜기/끄기 · 나와 같은 팀 제외)
+-- 기능 8/9: 에임봇 · 사일런트 에임 (나 제외 전원 대상 · 팀 필터 없음)
+-- 방식: 카메라 CFrame 직접 제어(Scriptable) 우선 → 게임이 카메라를 덮어쓰면 자동으로 mousemoverel 방식 전환
 
 local aimbot = {
 	active = false,
@@ -1219,9 +1308,9 @@ local aimbot = {
 	fovColorR = 122,
 	fovColorG = 92,
 	fovColorB = 255,
+	mode = "auto",
+	pendingCF = nil,
 }
-
--- 기능 9: 사일런트 에임 (공격 중에만 대상에게 조준 고정, 나 · 같은 팀 제외)
 
 local silentAim = {
 	active = false,
@@ -1232,6 +1321,15 @@ local silentAim = {
 	visualize = false,
 	wasAttacking = false,
 	attackHit = true,
+	locked = false,
+	pendingCF = nil,
+}
+
+local hasMouseMove = type(mousemoverel) == "function"
+
+local mouseAim = {
+	gain = 0.12,
+	prev = nil,
 }
 
 local aimbotSavedCameraType = nil
@@ -1242,7 +1340,7 @@ local function setAimbotCameraLocked(locked)
 		return
 	end
 	if locked then
-		if camera.CameraType == Enum.CameraType.Custom then
+		if camera.CameraType ~= Enum.CameraType.Scriptable then
 			aimbotSavedCameraType = camera.CameraType
 			camera.CameraType = Enum.CameraType.Scriptable
 		end
@@ -1254,9 +1352,18 @@ local function setAimbotCameraLocked(locked)
 	end
 end
 
+local function resetAimState()
+	aimbot.mode = "auto"
+	aimbot.pendingCF = nil
+	mouseAim.prev = nil
+	silentAim.locked = false
+	silentAim.pendingCF = nil
+end
+
 function aimbot:set(enabled)
 	self.active = enabled
 	if not enabled then
+		resetAimState()
 		setAimbotCameraLocked(false)
 	end
 	notify("에임 고정", enabled and "켜짐" or "꺼짐")
@@ -1330,7 +1437,7 @@ local function findPlayerInFov(radius, maxDistance, preferHead)
 	local bestPart, bestScore = nil, math.huge
 
 	for _, player in ipairs(Players:GetPlayers()) do
-		if player ~= LP and not isSameTeam(player) then
+		if player ~= LP then
 			local character = player.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -1355,6 +1462,74 @@ local function findPlayerInFov(radius, maxDistance, preferHead)
 	return bestPart
 end
 
+local function getScreenOffset(camera, position)
+	local screen = camera:WorldToViewportPoint(position)
+	if screen.Z <= 0 then
+		return nil
+	end
+	local viewport = camera.ViewportSize
+	return Vector2.new(screen.X - viewport.X / 2, screen.Y - viewport.Y / 2)
+end
+
+-- 마우스 이동 기반 조준: 오버슈트하면 게인을 줄여 수렴시킴 (마우스 감도 무관)
+local function moveMouseToward(camera, position)
+	if not hasMouseMove then
+		return false
+	end
+	local offset = getScreenOffset(camera, position)
+	if not offset then
+		return false
+	end
+	if offset.Magnitude < 1.5 then
+		mouseAim.prev = nil
+		return true
+	end
+	if mouseAim.prev then
+		if mouseAim.prev.X * offset.X + mouseAim.prev.Y * offset.Y < 0 then
+			mouseAim.gain = math.max(0.03, mouseAim.gain * 0.55)
+		else
+			mouseAim.gain = math.min(0.7, mouseAim.gain * 1.08)
+		end
+	end
+	mouseAim.prev = offset
+	local step = offset * mouseAim.gain
+	if step.Magnitude > 80 then
+		step = step.Unit * 80
+	end
+	pcall(mousemoverel, step.X, step.Y)
+	return true
+end
+
+local function cameraAim(camera, position, smooth)
+	local goal = CFrame.lookAt(camera.CFrame.Position, position)
+	if smooth and smooth > 0 then
+		local alpha = math.clamp(1 - smooth / 100, 0.02, 1)
+		goal = camera.CFrame:Lerp(goal, alpha)
+	end
+	camera.CFrame = goal
+	return goal
+end
+
+local function resolveAimMode(camera)
+	if aimbot.mode ~= "auto" then
+		return aimbot.mode
+	end
+	if not aimbot.pendingCF then
+		return "auto"
+	end
+	local expected = aimbot.pendingCF.LookVector
+	local actual = camera.CFrame.LookVector
+	if camera.CameraType ~= Enum.CameraType.Scriptable or expected:Dot(actual) < 0.995 then
+		aimbot.mode = "mouse"
+		aimbot.pendingCF = nil
+		aimbotSavedCameraType = nil
+		return "mouse"
+	end
+	aimbot.mode = "camera"
+	aimbot.pendingCF = nil
+	return "camera"
+end
+
 local function faceTarget(part)
 	if fly.active then
 		return
@@ -1369,31 +1544,11 @@ local function faceTarget(part)
 	end
 end
 
-local function aimCameraAt(camera, position, smooth)
-	local goal = CFrame.lookAt(camera.CFrame.Position, position)
-	if smooth and smooth > 0 then
-		local alpha = math.clamp(1 - smooth / 100, 0.02, 1)
-		camera.CFrame = camera.CFrame:Lerp(goal, alpha)
-	else
-		camera.CFrame = goal
-	end
-end
-
 local function autoFireTool()
-	local character = LP.Character
-	if not character then
-		return
-	end
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool then
-		return
-	end
 	local now = os.clock()
 	if now - aimbot.lastFire >= 0.08 then
 		aimbot.lastFire = now
-		pcall(function()
-			tool:Activate()
-		end)
+		fireWeapon()
 	end
 end
 
@@ -1410,12 +1565,24 @@ local function aimbotStep()
 	if aimbot.active then
 		local target = findPlayerInFov(aimbot.radius, aimbot.maxDistance, aimbot.head)
 		if target then
-			setAimbotCameraLocked(true)
-			aimCameraAt(camera, target.Position, aimbot.smooth)
+			local mode = resolveAimMode(camera)
+			if mode == "mouse" then
+				setAimbotCameraLocked(false)
+				moveMouseToward(camera, target.Position)
+			else
+				setAimbotCameraLocked(true)
+				local goal = cameraAim(camera, target.Position, aimbot.smooth)
+				if mode == "auto" then
+					aimbot.pendingCF = goal
+				end
+			end
 			if aimbot.autoFire then
 				autoFireTool()
 			end
 			return
+		end
+		if aimbot.mode == "auto" then
+			aimbot.pendingCF = nil
 		end
 	end
 
@@ -1423,14 +1590,32 @@ local function aimbotStep()
 		local attacking = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 		if attacking and not silentAim.wasAttacking then
 			silentAim.attackHit = math.random(1, 100) <= silentAim.hitChance
+			mouseAim.prev = nil
 		end
 		silentAim.wasAttacking = attacking
 		if attacking and silentAim.attackHit then
 			local target = findPlayerInFov(silentAim.radius, silentAim.maxDistance, silentAim.head)
 			if target then
-				setAimbotCameraLocked(true)
-				camera.CFrame = CFrame.lookAt(camera.CFrame.Position, target.Position)
-				faceTarget(target)
+				local silentMode = aimbot.mode
+				if silentMode ~= "mouse" and silentAim.locked and silentAim.pendingCF then
+					if camera.CameraType ~= Enum.CameraType.Scriptable
+						or silentAim.pendingCF.LookVector:Dot(camera.CFrame.LookVector) < 0.995 then
+						aimbot.mode = "mouse"
+						silentMode = "mouse"
+						silentAim.locked = false
+						silentAim.pendingCF = nil
+					end
+				end
+				if silentMode == "mouse" then
+					setAimbotCameraLocked(false)
+					moveMouseToward(camera, target.Position)
+				else
+					setAimbotCameraLocked(true)
+					camera.CFrame = CFrame.lookAt(camera.CFrame.Position, target.Position)
+					silentAim.pendingCF = camera.CFrame
+					silentAim.locked = true
+					faceTarget(target)
+				end
 				if silentAimLine and silentAim.visualize then
 					local screenPos = camera:WorldToViewportPoint(target.Position)
 					if screenPos.Z > 0 then
@@ -1443,8 +1628,14 @@ local function aimbotStep()
 				return
 			end
 		end
+		if silentAim.locked then
+			silentAim.locked = false
+			silentAim.pendingCF = nil
+		end
 	else
 		silentAim.wasAttacking = false
+		silentAim.locked = false
+		silentAim.pendingCF = nil
 	end
 
 	setAimbotCameraLocked(false)
@@ -1460,11 +1651,11 @@ end
 pcall(function()
 	RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
 end)
-RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStepSafe)
+RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Last.Value, aimbotStepSafe)
 
 onFrame(aimbotStepSafe)
 
--- 기능 10: 히트박스 확대 (적 캐릭터 부위를 로컬에서 확대 · 나 · 같은 팀 제외)
+-- 기능 10: 히트박스 확대 (적 캐릭터 부위를 로컬에서 확대 · 나 제외 전원 대상)
 
 local hitbox = {
 	active = false,
@@ -1509,7 +1700,7 @@ onFrame(function()
 	local desired = {}
 	if hitbox.active then
 		for _, player in ipairs(Players:GetPlayers()) do
-			if player ~= LP and not isSameTeam(player) then
+			if player ~= LP then
 				local character = player.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 				if character and humanoid and humanoid.Health > 0 then
@@ -1608,21 +1799,13 @@ onFrame(function(dt)
 		triggerbot.held = 0
 		return
 	end
-	local character = LP.Character
-	local tool = character and character:FindFirstChildOfClass("Tool")
-	if not tool then
-		triggerbot.held = 0
-		return
-	end
 	local target = findPlayerInFov(triggerbot.radius, triggerbot.maxDistance, true)
 	if target then
 		triggerbot.held = triggerbot.held + dt
 		triggerbot.cooldown = triggerbot.cooldown - dt
 		if triggerbot.held * 1000 >= triggerbot.reaction and triggerbot.cooldown <= 0 then
 			triggerbot.cooldown = 0.09
-			pcall(function()
-				tool:Activate()
-			end)
+			fireWeapon()
 		end
 	else
 		triggerbot.held = 0
@@ -2126,7 +2309,7 @@ new("TextLabel", {
 	Position = UDim2.fromOffset(54, 29),
 	Size = UDim2.new(0, 260, 0, 14),
 	BackgroundTransparency = 1,
-	Text = "벨붕 에디션  " .. HUB_VERSION,
+	Text = HUB_VERSION,
 	TextColor3 = Theme.Muted,
 	Font = Enum.Font.Gotham,
 	TextSize = 10,
@@ -2341,7 +2524,6 @@ new("TextLabel", {
 local categories = {
 	{ id = "player", name = "플레이어" },
 	{ id = "ingame", name = "인게임" },
-	{ id = "main", name = "메인" },
 	{ id = "hub", name = "허브 설정" },
 }
 
@@ -2998,6 +3180,7 @@ local function buildPlayerPanel(panel)
 		fly:set(enabled)
 	end, 92, fly.active)
 	setFlyToggle = setFlyState
+	registerUi("fly", setFlyState)
 
 	new("TextLabel", {
 		Position = UDim2.fromOffset(14, 64),
@@ -3038,7 +3221,7 @@ local function buildPlayerPanel(panel)
 		speed:set(value)
 	end)
 
-	createSliderCard(scroll, 5, "점프 파워", "JumpPower 직접 설정 (점프력 벨붕 · 만지기 전엔 적용 안 됨)", 10, 400, 50, function(value)
+	createSliderCard(scroll, 5, "점프 파워", "JumpPower 직접 설정 (점프력 증폭 · 만지기 전엔 적용 안 됨)", 10, 400, 50, function(value)
 		return tostring(value)
 	end, function(value)
 		jumpPower:apply(value)
@@ -3050,10 +3233,11 @@ local function buildPlayerPanel(panel)
 	end, 56, infiniteJump.active)
 	registerUi("infiniteJump", setInfiniteState)
 
-	local boostCard, setBoostState = createToggleCard(scroll, 7, "벨로시티 부스트", "보는 방향으로 속도를 매 프레임 강제로 밀어 넣음 · 토글 키로 켜기/끄기", function(enabled)
+	local boostCard, setBoostState = createToggleCard(scroll, 7, "벨로시티 부스트", "이동 키를 누르는 동안 보는 방향으로 속도를 밀어 넣음 · 토글 키로 켜기/끄기", function(enabled)
 		velocityBoost:set(enabled)
 	end, 92, velocityBoost.active)
 	setBoostToggle = setBoostState
+	registerUi("boost", setBoostState)
 
 	new("TextLabel", {
 		Position = UDim2.fromOffset(14, 64),
@@ -3144,7 +3328,7 @@ local function buildIngamePanel(panel)
 		refreshEspColor()
 	end)
 
-	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키로 토글 (나 · 같은 팀 제외)")
+	local aimSection = createSection(scroll, 2, "에임봇", "나 제외 전원 대상 · 카메라 제어가 막히면 자동으로 마우스 조준으로 전환")
 	local _, setAimState = createSectionToggle(aimSection, 1, "에임 고정", aimbot.active, function(enabled)
 		aimbot:set(enabled)
 	end)
@@ -3211,7 +3395,7 @@ local function buildIngamePanel(panel)
 	})
 	makeKeybindButton(aimKeyRow, "aim", Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0), UDim2.fromOffset(96, 22))
 
-	local silentSection = createSection(scroll, 3, "사일런트 에임", "공격 중에만 조준이 대상에게 고정 (나 · 같은 팀 제외)")
+	local silentSection = createSection(scroll, 3, "사일런트 에임", "공격 중에만 조준이 대상에게 고정 (나 제외 전원 대상)")
 	local _, setSilentState = createSectionToggle(silentSection, 1, "사일런트 에임", silentAim.active, function(enabled)
 		silentAim.active = enabled
 		silentAim.wasAttacking = false
@@ -3251,7 +3435,7 @@ local function buildIngamePanel(panel)
 	end)
 	registerUi("silentVisualize", setSilentVisState)
 
-	local hitboxSection = createSection(scroll, 4, "히트박스 확대", "적 캐릭터 부위를 로컬에서 확대 (나 · 같은 팀 제외)")
+	local hitboxSection = createSection(scroll, 4, "히트박스 확대", "적 캐릭터 부위를 로컬에서 확대 (나 제외 전원 대상)")
 	local _, setHitboxState = createSectionToggle(hitboxSection, 1, "히트박스 확대", hitbox.active, function(enabled)
 		hitbox:set(enabled)
 	end)
@@ -3340,7 +3524,11 @@ local function buildIngamePanel(panel)
 	createSectionToggle(rapidSection, 1, "연사 속도 향상", rapidfire.active, function(enabled)
 		rapidfire.active = enabled
 		rapidfire.accumulator = 0
-		notify("연사 속도", enabled and "켜짐" or "꺼짐")
+		if enabled and not hasMouseClickSupport() and not getEquippedTool() then
+			notify("연사 속도", "마우스 클릭 지원 없음 · 도구 장착 필요")
+		else
+			notify("연사 속도", enabled and "켜짐" or "꺼짐")
+		end
 	end)
 	createSectionSlider(rapidSection, 2, "초당 발동 (회/초)", 5, 120, rapidfire.rate, function(value)
 		return tostring(value) .. "회/초"
@@ -3387,58 +3575,6 @@ local function buildHubPanel(panel)
 	makeActionButton(148, "설정 불러오기", loadConfig)
 end
 
-local function setOneClick(enabled)
-	esp.chams = enabled
-	esp:set(enabled)
-	refreshEspColor()
-	aimbot.autoFire = enabled
-	aimbot:set(enabled)
-	silentAim.active = enabled
-	silentAim.wasAttacking = false
-	if not enabled and silentAimLine then
-		pcall(function()
-			silentAimLine.Visible = false
-		end)
-	end
-	triggerbot.active = enabled
-	triggerbot.held = 0
-	triggerbot.cooldown = 0
-	hitbox:set(enabled)
-	infiniteJump.active = enabled
-	syncUi("esp", enabled)
-	syncUi("espChams", enabled)
-	syncUi("aimbot", enabled)
-	syncUi("autoFire", enabled)
-	syncUi("silentAim", enabled)
-	syncUi("triggerbot", enabled)
-	syncUi("hitbox", enabled)
-	syncUi("infiniteJump", enabled)
-	notify("벨붕 모드", enabled and "전체 ON" or "전체 OFF")
-end
-
-local function buildMainPanel(panel)
-	local scroll = createPanelScroll(panel)
-
-	local _, setOneClickState = createToggleCard(scroll, 1, "원클릭 벨붕 모드", "ESP · 하이라이트 · 에임(자동 발사) · 사일런트 · 트리거봇 · 히트박스 · 무한 점프", function(enabled)
-		setOneClick(enabled)
-	end, 64, false)
-	registerUi("oneClick", setOneClickState)
-
-	local card = createCard(scroll, 2, 84)
-	createCardHeader(card, "벨붕 모드 구성", "켜면 위 7개 기능이 한 번에 켜지고, 끄면 모두 꺼집니다")
-	new("TextLabel", {
-		Position = UDim2.fromOffset(14, 52),
-		Size = UDim2.new(1, -28, 0, 20),
-		BackgroundTransparency = 1,
-		Text = "세부 값은 인게임 탭에서 조절",
-		TextColor3 = Theme.Muted,
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = card,
-	})
-end
-
 getPanel = function(id)
 	local existing = categoryPanels[id]
 	if existing then
@@ -3475,8 +3611,6 @@ getPanel = function(id)
 		buildPlayerPanel(panel)
 	elseif id == "ingame" then
 		buildIngamePanel(panel)
-	elseif id == "main" then
-		buildMainPanel(panel)
 	elseif id == "hub" then
 		buildHubPanel(panel)
 	else
@@ -3565,7 +3699,7 @@ task.spawn(function()
 	end
 end)
 
--- 키 입력: 플라이 토글 / 허브 창 토글 / 키 설정
+-- 키 입력: 플라이 / 벨로시티 / 에임 토글, 허브 창 토글, 키 설정
 
 holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then
@@ -3581,11 +3715,14 @@ holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed
 		return
 	end
 	if input.KeyCode == keybinds.aim then
-		setAimToggle(not aimbot.active, true)
+		aimbot:set(not aimbot.active)
+		syncUi("aimbot", aimbot.active)
 	elseif input.KeyCode == keybinds.fly then
-		setFlyToggle(not fly.active, true)
+		fly:set(not fly.active)
+		syncUi("fly", fly.active)
 	elseif input.KeyCode == keybinds.boost then
-		setBoostToggle(not velocityBoost.active, true)
+		velocityBoost:set(not velocityBoost.active)
+		syncUi("boost", velocityBoost.active)
 	elseif input.KeyCode == keybinds.hub then
 		toggleWindow()
 	end

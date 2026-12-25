@@ -1,5 +1,5 @@
--- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 무한 점프 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP / 에임봇)
--- 조작: 플라이 WASD + 시야 방향 비행, E 플라이 토글, Q 에임 고정 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
+-- dks 허브 v2.0 (벨붕 에디션): 플라이 / 벨로시티 부스트 / 점프 파워 / 무한 점프 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP+하이라이트 / 에임봇(부드러움·자동발사) / 사일런트 에임(시각화) / 트리거봇 / 크로스헤어 / 히트박스 확대 / FOV 체인저 / 3인칭 / 원클릭 벨붕 모드
+-- 조작: 플라이 WASD + 시야 방향 비행, E 플라이 토글, R 벨로시티 부스트 토글, Q 에임 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,7 +12,7 @@ local HttpService = game:GetService("HttpService")
 local LP = Players.LocalPlayer
 
 local HUB_NAME = "dks 허브"
-local HUB_VERSION = "v1.2"
+local HUB_VERSION = "v2.0"
 
 local WINDOW_WIDTH = 640
 local WINDOW_HEIGHT = 540
@@ -219,6 +219,7 @@ end
 
 local keybinds = {
 	fly = Enum.KeyCode.E,
+	boost = Enum.KeyCode.R,
 	hub = Enum.KeyCode.RightShift,
 	aim = Enum.KeyCode.Q,
 }
@@ -226,6 +227,7 @@ local keybinds = {
 local keyCapture = nil
 local keybindButtons = {}
 local setFlyToggle
+local setBoostToggle
 local setAimToggle
 local toggleWindow
 local setWindowVisible
@@ -289,6 +291,19 @@ local frameHooks = {}
 
 local function onFrame(hook)
 	table.insert(frameHooks, hook)
+end
+
+local uiSync = {}
+
+local function registerUi(name, setter)
+	uiSync[name] = setter
+end
+
+local function syncUi(name, state)
+	local setter = uiSync[name]
+	if setter then
+		setter(state, false)
+	end
 end
 
 -- 기능 1: 플라이 (CFrame 직접 이동 · 시작 전 고정 상태에서도 동작 · 시야 방향으로 비행 · 카메라 방향 회전)
@@ -500,6 +515,89 @@ onFrame(function(dt)
 	end
 end)
 
+-- 기능 4-1: 점프 파워 (JumpPower / JumpHeight 직접 설정)
+
+local jumpPower = {
+	target = nil,
+	saved = nil,
+}
+
+function jumpPower:apply(value)
+	self.target = value
+end
+
+function jumpPower:restore()
+	self.target = nil
+	if self.saved then
+		local humanoid = getCharacterParts()
+		if humanoid then
+			pcall(function()
+				if humanoid.UseJumpPower then
+					humanoid.JumpPower = self.saved.power
+				else
+					humanoid.JumpHeight = self.saved.height
+				end
+			end)
+		end
+		self.saved = nil
+	end
+end
+
+onFrame(function()
+	if jumpPower.target == nil or fly.active then
+		return
+	end
+	local humanoid = getCharacterParts()
+	if not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	if not jumpPower.saved then
+		jumpPower.saved = { power = humanoid.JumpPower, height = humanoid.JumpHeight }
+	end
+	if humanoid.UseJumpPower then
+		if math.abs(humanoid.JumpPower - jumpPower.target) > 0.05 then
+			humanoid.JumpPower = jumpPower.target
+		end
+	else
+		if math.abs(humanoid.JumpHeight - jumpPower.target) > 0.05 then
+			humanoid.JumpHeight = jumpPower.target
+		end
+	end
+end)
+
+-- 기능 4-2: 벨로시티 부스트 (보는 방향으로 매 프레임 속도를 강제로 밀어 넣음)
+
+local velocityBoost = {
+	active = false,
+	value = 80,
+}
+
+function velocityBoost:set(enabled)
+	if self.active == enabled then
+		return
+	end
+	self.active = enabled
+	notify("벨로시티 부스트", enabled and "켜짐" or "꺼짐")
+end
+
+onFrame(function()
+	if not velocityBoost.active or fly.active then
+		return
+	end
+	local humanoid, root = getCharacterParts()
+	if not humanoid or not root or humanoid.Health <= 0 or root.Anchored then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local current = root.AssemblyLinearVelocity
+	local targetY = math.max(current.Y, look.Y * velocityBoost.value * 0.5)
+	root.AssemblyLinearVelocity = Vector3.new(look.X * velocityBoost.value, targetY, look.Z * velocityBoost.value)
+end)
+
 -- 기능 5: 연사 속도
 
 local rapidfire = {
@@ -582,13 +680,18 @@ local esp = {
 	showFill = false,
 	showWeapon = false,
 	showHealthValue = false,
+	showTracer = false,
+	showStaring = false,
 	teamFilter = false,
+	chams = false,
 	colorR = 122,
 	colorG = 92,
 	colorB = 255,
 	color = Color3.fromRGB(122, 92, 255),
 	entries = {},
 }
+
+local espHighlights = {}
 
 local espGui = new("ScreenGui", {
 	Name = "HubEspGui",
@@ -637,6 +740,7 @@ local function hideEspEntry(entry)
 	entry.distanceLabel.Visible = false
 	entry.fill.Visible = false
 	entry.flagLabel.Visible = false
+	entry.tracer.Visible = false
 	for _, line in ipairs(entry.lines) do
 		line.Visible = false
 	end
@@ -747,6 +851,15 @@ local function createEspEntry()
 		Parent = espGui,
 	})
 
+	local tracer = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 1.5),
+		BackgroundColor3 = esp.color,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = espGui,
+	})
+
 	return {
 		fill = fill,
 		lines = lines,
@@ -756,11 +869,13 @@ local function createEspEntry()
 		nameLabel = nameLabel,
 		distanceLabel = distanceLabel,
 		flagLabel = flagLabel,
+		tracer = tracer,
 	}
 end
 
 local function applyEspColor(entry)
 	entry.fill.BackgroundColor3 = esp.color
+	entry.tracer.BackgroundColor3 = esp.color
 	for _, line in ipairs(entry.lines) do
 		line.BackgroundColor3 = esp.color
 	end
@@ -775,6 +890,23 @@ local function refreshEspColor()
 	esp.color = Color3.fromRGB(esp.colorR, esp.colorG, esp.colorB)
 	for _, entry in pairs(esp.entries) do
 		applyEspColor(entry)
+	end
+	for _, highlight in pairs(espHighlights) do
+		if highlight and highlight.Parent then
+			highlight.FillColor = esp.color
+			highlight.OutlineColor = esp.color
+		end
+	end
+end
+
+local function clearEspHighlights()
+	for character, highlight in pairs(espHighlights) do
+		if highlight then
+			pcall(function()
+				highlight:Destroy()
+			end)
+		end
+		espHighlights[character] = nil
 	end
 end
 
@@ -855,6 +987,7 @@ local function updateEsp()
 	local camera = workspace.CurrentCamera
 	local camPos = camera and camera.CFrame.Position
 	local seen = {}
+	local wantedHighlights = {}
 
 	if esp.active and camera and camPos then
 		for _, player in ipairs(Players:GetPlayers()) do
@@ -872,6 +1005,38 @@ local function updateEsp()
 				if not humanoid or not root or humanoid.Health <= 0 then
 					hideEspEntry(entry)
 				else
+					if esp.chams and character then
+						local highlight = espHighlights[character]
+						if highlight and highlight.Parent ~= character then
+							pcall(function()
+								highlight:Destroy()
+							end)
+							highlight = nil
+							espHighlights[character] = nil
+						end
+						if not highlight then
+							local ok, created = pcall(function()
+								local hl = Instance.new("Highlight")
+								hl.Name = "dksEspHighlight"
+								hl.Adornee = character
+								hl.FillColor = esp.color
+								hl.OutlineColor = esp.color
+								hl.FillTransparency = 0.55
+								hl.OutlineTransparency = 0
+								hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+								hl.Parent = character
+								return hl
+							end)
+							if ok then
+								highlight = created
+								espHighlights[character] = highlight
+							end
+						end
+						if highlight then
+							wantedHighlights[character] = true
+						end
+					end
+
 					local head = character:FindFirstChild("Head")
 					local topPos
 					if head then
@@ -915,6 +1080,16 @@ local function updateEsp()
 								table.insert(flags, weaponName)
 							end
 						end
+						if esp.showStaring then
+							local targetHead = character:FindFirstChild("Head")
+							local myRoot = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+							if targetHead and myRoot then
+								local toMe = myRoot.Position - targetHead.Position
+								if toMe.Magnitude > 0.1 and targetHead.CFrame.LookVector:Dot(toMe.Unit) > 0.8 then
+									table.insert(flags, "바라보는 중")
+								end
+							end
+						end
 						if #flags > 0 then
 							entry.flagLabel.Visible = true
 							entry.flagLabel.Text = table.concat(flags, "\n")
@@ -956,6 +1131,26 @@ local function updateEsp()
 						else
 							entry.distanceLabel.Visible = false
 						end
+
+						if esp.showTracer then
+							local originX = camera.ViewportSize.X / 2
+							local originY = camera.ViewportSize.Y
+							local destX = rootScreen.X
+							local destY = boxTop + boxHeight
+							local dx = destX - originX
+							local dy = destY - originY
+							local length = math.sqrt(dx * dx + dy * dy)
+							if length >= 2 then
+								entry.tracer.Visible = true
+								entry.tracer.Position = UDim2.fromOffset((originX + destX) / 2, (originY + destY) / 2)
+								entry.tracer.Size = UDim2.fromOffset(length, 1.5)
+								entry.tracer.Rotation = math.deg(math.atan2(dy, dx))
+							else
+								entry.tracer.Visible = false
+							end
+						else
+							entry.tracer.Visible = false
+						end
 					else
 						hideEspEntry(entry)
 					end
@@ -974,11 +1169,23 @@ local function updateEsp()
 				entry.nameLabel:Destroy()
 				entry.distanceLabel:Destroy()
 				entry.flagLabel:Destroy()
+				entry.tracer:Destroy()
 				for _, line in ipairs(entry.lines) do
 					line:Destroy()
 				end
 				esp.entries[player] = nil
 			end
+		end
+	end
+
+	for character, highlight in pairs(espHighlights) do
+		if not wantedHighlights[character] then
+			if highlight then
+				pcall(function()
+					highlight:Destroy()
+				end)
+			end
+			espHighlights[character] = nil
 		end
 	end
 end
@@ -989,6 +1196,7 @@ function esp:set(enabled)
 		for _, entry in pairs(self.entries) do
 			hideEspEntry(entry)
 		end
+		clearEspHighlights()
 	end
 	notify("플레이어 ESP", enabled and "켜짐" or "꺼짐")
 end
@@ -1003,10 +1211,27 @@ local aimbot = {
 	active = false,
 	radius = 200,
 	maxDistance = 250,
+	head = true,
+	smooth = 0,
+	autoFire = false,
+	lastFire = 0,
 	fovVisible = false,
 	fovColorR = 122,
 	fovColorG = 92,
 	fovColorB = 255,
+}
+
+-- 기능 9: 사일런트 에임 (공격 중에만 대상에게 조준 고정, 나 · 같은 팀 제외)
+
+local silentAim = {
+	active = false,
+	radius = 180,
+	maxDistance = 300,
+	head = true,
+	hitChance = 100,
+	visualize = false,
+	wasAttacking = false,
+	attackHit = true,
 }
 
 local aimbotSavedCameraType = nil
@@ -1052,6 +1277,17 @@ if Drawing ~= nil and type(Drawing.new) == "function" then
 	end)
 end
 
+local silentAimLine = nil
+if Drawing ~= nil and type(Drawing.new) == "function" then
+	pcall(function()
+		silentAimLine = Drawing.new("Line")
+		silentAimLine.Thickness = 1.5
+		silentAimLine.Color = Color3.fromRGB(255, 96, 110)
+		silentAimLine.Transparency = 0.85
+		silentAimLine.Visible = false
+	end)
+end
+
 local function refreshFovCircle()
 	if fovCircle then
 		fovCircle.Radius = aimbot.radius
@@ -1069,7 +1305,21 @@ onFrame(function()
 	end
 end)
 
-local function findPlayerInFov(radius, maxDistance)
+local function getTargetPart(character, root, preferHead)
+	if preferHead then
+		local head = character:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			return head
+		end
+	end
+	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		return torso
+	end
+	return root
+end
+
+local function findPlayerInFov(radius, maxDistance, preferHead)
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return nil
@@ -1077,7 +1327,7 @@ local function findPlayerInFov(radius, maxDistance)
 	local viewport = camera.ViewportSize
 	local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
 	local camPos = camera.CFrame.Position
-	local bestHead, bestScore = nil, math.huge
+	local bestPart, bestScore = nil, math.huge
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LP and not isSameTeam(player) then
@@ -1087,14 +1337,14 @@ local function findPlayerInFov(radius, maxDistance)
 			if humanoid and root and humanoid.Health > 0 then
 				local distance = (root.Position - camPos).Magnitude
 				if distance <= maxDistance then
-					local head = character:FindFirstChild("Head") or root
-					local screenPos = camera:WorldToViewportPoint(head.Position)
+					local part = getTargetPart(character, root, preferHead ~= false)
+					local screenPos = camera:WorldToViewportPoint(part.Position)
 					if screenPos.Z > 0 then
 						local offset = Vector2.new(screenPos.X - center.X, screenPos.Y - center.Y)
 						local score = offset.Magnitude
 						if score <= radius and score < bestScore then
 							bestScore = score
-							bestHead = head
+							bestPart = part
 						end
 					end
 				end
@@ -1102,25 +1352,102 @@ local function findPlayerInFov(radius, maxDistance)
 		end
 	end
 
-	return bestHead
+	return bestPart
+end
+
+local function faceTarget(part)
+	if fly.active then
+		return
+	end
+	local humanoid, root = getCharacterParts()
+	if not humanoid or not root or humanoid.Health <= 0 or root.Anchored then
+		return
+	end
+	local flat = Vector3.new(part.Position.X, root.Position.Y, part.Position.Z)
+	if (flat - root.Position).Magnitude > 0.1 then
+		root.CFrame = CFrame.lookAt(root.Position, flat)
+	end
+end
+
+local function aimCameraAt(camera, position, smooth)
+	local goal = CFrame.lookAt(camera.CFrame.Position, position)
+	if smooth and smooth > 0 then
+		local alpha = math.clamp(1 - smooth / 100, 0.02, 1)
+		camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+	else
+		camera.CFrame = goal
+	end
+end
+
+local function autoFireTool()
+	local character = LP.Character
+	if not character then
+		return
+	end
+	local tool = character:FindFirstChildOfClass("Tool")
+	if not tool then
+		return
+	end
+	local now = os.clock()
+	if now - aimbot.lastFire >= 0.08 then
+		aimbot.lastFire = now
+		pcall(function()
+			tool:Activate()
+		end)
+	end
 end
 
 local function aimbotStep()
-	if not aimbot.active then
-		setAimbotCameraLocked(false)
-		return
-	end
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
 	end
-	local head = findPlayerInFov(aimbot.radius, aimbot.maxDistance)
-	if not head then
-		setAimbotCameraLocked(false)
-		return
+
+	if silentAimLine then
+		silentAimLine.Visible = false
 	end
-	setAimbotCameraLocked(true)
-	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, head.Position)
+
+	if aimbot.active then
+		local target = findPlayerInFov(aimbot.radius, aimbot.maxDistance, aimbot.head)
+		if target then
+			setAimbotCameraLocked(true)
+			aimCameraAt(camera, target.Position, aimbot.smooth)
+			if aimbot.autoFire then
+				autoFireTool()
+			end
+			return
+		end
+	end
+
+	if silentAim.active then
+		local attacking = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+		if attacking and not silentAim.wasAttacking then
+			silentAim.attackHit = math.random(1, 100) <= silentAim.hitChance
+		end
+		silentAim.wasAttacking = attacking
+		if attacking and silentAim.attackHit then
+			local target = findPlayerInFov(silentAim.radius, silentAim.maxDistance, silentAim.head)
+			if target then
+				setAimbotCameraLocked(true)
+				camera.CFrame = CFrame.lookAt(camera.CFrame.Position, target.Position)
+				faceTarget(target)
+				if silentAimLine and silentAim.visualize then
+					local screenPos = camera:WorldToViewportPoint(target.Position)
+					if screenPos.Z > 0 then
+						local viewport = camera.ViewportSize
+						silentAimLine.From = Vector2.new(viewport.X / 2, viewport.Y)
+						silentAimLine.To = Vector2.new(screenPos.X, screenPos.Y)
+						silentAimLine.Visible = true
+					end
+				end
+				return
+			end
+		end
+	else
+		silentAim.wasAttacking = false
+	end
+
+	setAimbotCameraLocked(false)
 end
 
 local function aimbotStepSafe()
@@ -1136,6 +1463,271 @@ end)
 RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStepSafe)
 
 onFrame(aimbotStepSafe)
+
+-- 기능 10: 히트박스 확대 (적 캐릭터 부위를 로컬에서 확대 · 나 · 같은 팀 제외)
+
+local hitbox = {
+	active = false,
+	scale = 2.0,
+	applied = {},
+}
+
+local HITBOX_PARTS = { "Head", "UpperTorso", "Torso" }
+
+local function restoreHitboxPart(part)
+	local original = hitbox.applied[part]
+	if not original then
+		return
+	end
+	hitbox.applied[part] = nil
+	if part.Parent then
+		pcall(function()
+			part.Size = original
+		end)
+	end
+end
+
+function hitbox:restoreAll()
+	local parts = {}
+	for part in pairs(self.applied) do
+		table.insert(parts, part)
+	end
+	for _, part in ipairs(parts) do
+		restoreHitboxPart(part)
+	end
+end
+
+function hitbox:set(enabled)
+	self.active = enabled
+	if not enabled then
+		self:restoreAll()
+	end
+	notify("히트박스 확대", enabled and "켜짐" or "꺼짐")
+end
+
+onFrame(function()
+	local desired = {}
+	if hitbox.active then
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LP and not isSameTeam(player) then
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				if character and humanoid and humanoid.Health > 0 then
+					for _, partName in ipairs(HITBOX_PARTS) do
+						local part = character:FindFirstChild(partName)
+						if part and part:IsA("BasePart") then
+							desired[part] = true
+							local original = hitbox.applied[part]
+							if not original then
+								original = part.Size
+								hitbox.applied[part] = original
+							end
+							local factor = hitbox.scale
+							if partName ~= "Head" then
+								factor = 1 + (hitbox.scale - 1) * 0.5
+							end
+							local targetSize = original * factor
+							if (part.Size - targetSize).Magnitude > 0.01 then
+								pcall(function()
+									part.Size = targetSize
+								end)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	for part in pairs(hitbox.applied) do
+		if not desired[part] then
+			restoreHitboxPart(part)
+		end
+	end
+end)
+
+-- 기능 11: FOV 체인저 (카메라 시야각 변경)
+
+local fovChanger = {
+	active = false,
+	value = 90,
+	saved = nil,
+}
+
+function fovChanger:set(enabled)
+	self.active = enabled
+	local camera = workspace.CurrentCamera
+	if enabled then
+		if camera then
+			self.saved = camera.FieldOfView
+		end
+	else
+		if camera and self.saved then
+			camera.FieldOfView = self.saved
+		end
+		self.saved = nil
+	end
+	notify("FOV 체인저", enabled and "켜짐" or "꺼짐")
+end
+
+onFrame(function()
+	if not fovChanger.active then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if camera and math.abs(camera.FieldOfView - fovChanger.value) > 0.05 then
+		camera.FieldOfView = fovChanger.value
+	end
+end)
+
+-- 기능 12: 트리거봇 (조준점 근처에 적이 들어오면 반응 시간 후 자동 발사)
+
+local triggerbot = {
+	active = false,
+	reaction = 60,
+	maxDistance = 150,
+	radius = 14,
+	held = 0,
+	cooldown = 0,
+}
+
+function triggerbot:set(enabled)
+	self.active = enabled
+	self.held = 0
+	self.cooldown = 0
+	notify("트리거봇", enabled and "켜짐" or "꺼짐")
+end
+
+onFrame(function(dt)
+	if not triggerbot.active then
+		triggerbot.held = 0
+		triggerbot.cooldown = 0
+		return
+	end
+	local humanoid, root = getCharacterParts()
+	if not humanoid or not root or humanoid.Health <= 0 then
+		triggerbot.held = 0
+		return
+	end
+	local character = LP.Character
+	local tool = character and character:FindFirstChildOfClass("Tool")
+	if not tool then
+		triggerbot.held = 0
+		return
+	end
+	local target = findPlayerInFov(triggerbot.radius, triggerbot.maxDistance, true)
+	if target then
+		triggerbot.held = triggerbot.held + dt
+		triggerbot.cooldown = triggerbot.cooldown - dt
+		if triggerbot.held * 1000 >= triggerbot.reaction and triggerbot.cooldown <= 0 then
+			triggerbot.cooldown = 0.09
+			pcall(function()
+				tool:Activate()
+			end)
+		end
+	else
+		triggerbot.held = 0
+	end
+end)
+
+-- 기능 13: 크로스헤어 (화면 중앙 커스텀 조준선)
+
+local crosshair = {
+	active = false,
+	length = 8,
+	gap = 4,
+	thickness = 2,
+	colorR = 238,
+	colorG = 240,
+	colorB = 250,
+}
+
+local crossGui = new("ScreenGui", {
+	Name = "HubCrossGui",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+	DisplayOrder = 110,
+})
+local crossCoreParented = pcall(function()
+	crossGui.Parent = CoreGui
+end)
+if not crossCoreParented or not crossGui.Parent then
+	crossGui.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local function crossBar(anchorPoint)
+	return new("Frame", {
+		AnchorPoint = anchorPoint,
+		Size = UDim2.fromOffset(2, 8),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = crossGui,
+	})
+end
+
+local crossTop = crossBar(Vector2.new(0.5, 1))
+local crossBottom = crossBar(Vector2.new(0.5, 0))
+local crossLeft = crossBar(Vector2.new(1, 0.5))
+local crossRight = crossBar(Vector2.new(0, 0.5))
+
+local function refreshCrosshair()
+	local color = Color3.fromRGB(crosshair.colorR, crosshair.colorG, crosshair.colorB)
+	local visible = crosshair.active
+	local thickness = math.max(1, math.floor(crosshair.thickness + 0.5))
+	local length = math.max(1, math.floor(crosshair.length + 0.5))
+	local gap = math.max(0, math.floor(crosshair.gap + 0.5))
+	crossTop.Size = UDim2.fromOffset(thickness, length)
+	crossTop.Position = UDim2.new(0.5, 0, 0.5, -gap)
+	crossBottom.Size = UDim2.fromOffset(thickness, length)
+	crossBottom.Position = UDim2.new(0.5, 0, 0.5, gap)
+	crossLeft.Size = UDim2.fromOffset(length, thickness)
+	crossLeft.Position = UDim2.new(0.5, -gap, 0.5, 0)
+	crossRight.Size = UDim2.fromOffset(length, thickness)
+	crossRight.Position = UDim2.new(0.5, gap, 0.5, 0)
+	for _, bar in ipairs({ crossTop, crossBottom, crossLeft, crossRight }) do
+		bar.BackgroundColor3 = color
+		bar.Visible = visible
+	end
+end
+
+refreshCrosshair()
+
+-- 기능 14: 3인칭 시점 (클래식 카메라로 전환 · 게임이 카메라를 잠그면 적용 안 될 수 있음)
+
+local thirdPerson = {
+	active = false,
+	saved = nil,
+}
+
+function thirdPerson:set(enabled)
+	if self.active == enabled then
+		return
+	end
+	self.active = enabled
+	if enabled then
+		self.saved = {
+			mode = LP.CameraMode,
+			min = LP.CameraMinZoomDistance,
+			max = LP.CameraMaxZoomDistance,
+		}
+		pcall(function()
+			LP.CameraMode = Enum.CameraMode.Classic
+			LP.CameraMinZoomDistance = 0.5
+			LP.CameraMaxZoomDistance = 30
+		end)
+	else
+		if self.saved then
+			pcall(function()
+				LP.CameraMode = self.saved.mode
+				LP.CameraMinZoomDistance = self.saved.min
+				LP.CameraMaxZoomDistance = self.saved.max
+			end)
+			self.saved = nil
+		end
+	end
+	notify("3인칭 시점", enabled and "켜짐" or "꺼짐")
+end
 
 -- 알림 토스트 + 설정 저장 / 불러오기 (Rayfield 기능 참고)
 
@@ -1239,6 +1831,7 @@ local function saveConfig()
 		},
 		flySpeed = fly.speed,
 		moveSpeed = speed.target,
+		velocityBoost = velocityBoost.value,
 		infiniteJump = infiniteJump.active,
 		esp = {
 			showName = esp.showName,
@@ -1248,7 +1841,10 @@ local function saveConfig()
 			showFill = esp.showFill,
 			showWeapon = esp.showWeapon,
 			showHealthValue = esp.showHealthValue,
+			showTracer = esp.showTracer,
+			showStaring = esp.showStaring,
 			teamFilter = esp.teamFilter,
+			chams = esp.chams,
 			colorR = esp.colorR,
 			colorG = esp.colorG,
 			colorB = esp.colorB,
@@ -1256,10 +1852,40 @@ local function saveConfig()
 		aimbot = {
 			radius = aimbot.radius,
 			maxDistance = aimbot.maxDistance,
+			head = aimbot.head,
+			smooth = aimbot.smooth,
+			autoFire = aimbot.autoFire,
 			fovVisible = aimbot.fovVisible,
 			colorR = aimbot.fovColorR,
 			colorG = aimbot.fovColorG,
 			colorB = aimbot.fovColorB,
+		},
+		silentAim = {
+			radius = silentAim.radius,
+			maxDistance = silentAim.maxDistance,
+			head = silentAim.head,
+			hitChance = silentAim.hitChance,
+			visualize = silentAim.visualize,
+		},
+		triggerbot = {
+			reaction = triggerbot.reaction,
+			maxDistance = triggerbot.maxDistance,
+			radius = triggerbot.radius,
+		},
+		crosshair = {
+			active = crosshair.active,
+			length = crosshair.length,
+			gap = crosshair.gap,
+			thickness = crosshair.thickness,
+			colorR = crosshair.colorR,
+			colorG = crosshair.colorG,
+			colorB = crosshair.colorB,
+		},
+		hitbox = {
+			scale = hitbox.scale,
+		},
+		fovChanger = {
+			value = fovChanger.value,
 		},
 		rapidfireRate = rapidfire.rate,
 	}
@@ -1309,11 +1935,15 @@ local function loadConfig()
 	if type(data.flySpeed) == "number" then
 		fly.speed = math.clamp(math.floor(data.flySpeed + 0.5), 20, 600)
 	end
+	if type(data.velocityBoost) == "number" then
+		velocityBoost.value = math.clamp(math.floor(data.velocityBoost + 0.5), 10, 300)
+	end
 	if type(data.moveSpeed) == "number" and data.moveSpeed >= 16 then
 		speed:set(math.clamp(math.floor(data.moveSpeed + 0.5), 16, 300))
 	end
 	if type(data.infiniteJump) == "boolean" then
 		infiniteJump.active = data.infiniteJump
+		syncUi("infiniteJump", data.infiniteJump)
 	end
 	if type(data.esp) == "table" then
 		local saved = data.esp
@@ -1324,7 +1954,10 @@ local function loadConfig()
 		if type(saved.showFill) == "boolean" then esp.showFill = saved.showFill end
 		if type(saved.showWeapon) == "boolean" then esp.showWeapon = saved.showWeapon end
 		if type(saved.showHealthValue) == "boolean" then esp.showHealthValue = saved.showHealthValue end
+		if type(saved.showTracer) == "boolean" then esp.showTracer = saved.showTracer end
+		if type(saved.showStaring) == "boolean" then esp.showStaring = saved.showStaring end
 		if type(saved.teamFilter) == "boolean" then esp.teamFilter = saved.teamFilter end
+		if type(saved.chams) == "boolean" then esp.chams = saved.chams end
 		if type(saved.colorR) == "number" then esp.colorR = math.clamp(math.floor(saved.colorR + 0.5), 0, 255) end
 		if type(saved.colorG) == "number" then esp.colorG = math.clamp(math.floor(saved.colorG + 0.5), 0, 255) end
 		if type(saved.colorB) == "number" then esp.colorB = math.clamp(math.floor(saved.colorB + 0.5), 0, 255) end
@@ -1334,11 +1967,56 @@ local function loadConfig()
 		local saved = data.aimbot
 		if type(saved.radius) == "number" then aimbot.radius = math.clamp(math.floor(saved.radius + 0.5), 20, 600) end
 		if type(saved.maxDistance) == "number" then aimbot.maxDistance = math.clamp(math.floor(saved.maxDistance + 0.5), 20, 1000) end
+		if type(saved.head) == "boolean" then aimbot.head = saved.head end
+		if type(saved.smooth) == "number" then aimbot.smooth = math.clamp(math.floor(saved.smooth + 0.5), 0, 95) end
+		if type(saved.autoFire) == "boolean" then
+			aimbot.autoFire = saved.autoFire
+			syncUi("autoFire", saved.autoFire)
+		end
 		if type(saved.fovVisible) == "boolean" then aimbot.fovVisible = saved.fovVisible end
 		if type(saved.colorR) == "number" then aimbot.fovColorR = math.clamp(math.floor(saved.colorR + 0.5), 0, 255) end
 		if type(saved.colorG) == "number" then aimbot.fovColorG = math.clamp(math.floor(saved.colorG + 0.5), 0, 255) end
 		if type(saved.colorB) == "number" then aimbot.fovColorB = math.clamp(math.floor(saved.colorB + 0.5), 0, 255) end
 		refreshFovCircle()
+	end
+	if type(data.silentAim) == "table" then
+		local saved = data.silentAim
+		if type(saved.radius) == "number" then silentAim.radius = math.clamp(math.floor(saved.radius + 0.5), 20, 600) end
+		if type(saved.maxDistance) == "number" then silentAim.maxDistance = math.clamp(math.floor(saved.maxDistance + 0.5), 20, 1000) end
+		if type(saved.head) == "boolean" then silentAim.head = saved.head end
+		if type(saved.hitChance) == "number" then silentAim.hitChance = math.clamp(math.floor(saved.hitChance + 0.5), 0, 100) end
+		if type(saved.visualize) == "boolean" then
+			silentAim.visualize = saved.visualize
+			syncUi("silentVisualize", saved.visualize)
+		end
+	end
+	if type(data.triggerbot) == "table" then
+		local saved = data.triggerbot
+		if type(saved.reaction) == "number" then triggerbot.reaction = math.clamp(math.floor(saved.reaction + 0.5), 0, 500) end
+		if type(saved.maxDistance) == "number" then triggerbot.maxDistance = math.clamp(math.floor(saved.maxDistance + 0.5), 20, 500) end
+		if type(saved.radius) == "number" then triggerbot.radius = math.clamp(math.floor(saved.radius + 0.5), 4, 80) end
+	end
+	if type(data.crosshair) == "table" then
+		local saved = data.crosshair
+		if type(saved.active) == "boolean" then
+			crosshair.active = saved.active
+			syncUi("crosshair", saved.active)
+		end
+		if type(saved.length) == "number" then crosshair.length = math.clamp(math.floor(saved.length + 0.5), 2, 24) end
+		if type(saved.gap) == "number" then crosshair.gap = math.clamp(math.floor(saved.gap + 0.5), 0, 24) end
+		if type(saved.thickness) == "number" then crosshair.thickness = math.clamp(math.floor(saved.thickness + 0.5), 1, 6) end
+		if type(saved.colorR) == "number" then crosshair.colorR = math.clamp(math.floor(saved.colorR + 0.5), 0, 255) end
+		if type(saved.colorG) == "number" then crosshair.colorG = math.clamp(math.floor(saved.colorG + 0.5), 0, 255) end
+		if type(saved.colorB) == "number" then crosshair.colorB = math.clamp(math.floor(saved.colorB + 0.5), 0, 255) end
+		refreshCrosshair()
+	end
+	if type(data.hitbox) == "table" then
+		local saved = data.hitbox
+		if type(saved.scale) == "number" then hitbox.scale = math.clamp(saved.scale, 1.0, 4.0) end
+	end
+	if type(data.fovChanger) == "table" then
+		local saved = data.fovChanger
+		if type(saved.value) == "number" then fovChanger.value = math.clamp(math.floor(saved.value + 0.5), 70, 120) end
 	end
 	if type(data.rapidfireRate) == "number" then
 		rapidfire.rate = math.clamp(math.floor(data.rapidfireRate + 0.5), 5, 120)
@@ -1448,7 +2126,7 @@ new("TextLabel", {
 	Position = UDim2.fromOffset(54, 29),
 	Size = UDim2.new(0, 260, 0, 14),
 	BackgroundTransparency = 1,
-	Text = "스크립트 허브  " .. HUB_VERSION,
+	Text = "벨붕 에디션  " .. HUB_VERSION,
 	TextColor3 = Theme.Muted,
 	Font = Enum.Font.Gotham,
 	TextSize = 10,
@@ -2318,7 +2996,7 @@ local function buildPlayerPanel(panel)
 
 	local flyCard, setFlyState = createToggleCard(scroll, 1, "플라이", "카메라 기준 비행 · 토글 키로 켜기/끄기", function(enabled)
 		fly:set(enabled)
-	end, 92)
+	end, 92, fly.active)
 	setFlyToggle = setFlyState
 
 	new("TextLabel", {
@@ -2349,9 +3027,9 @@ local function buildPlayerPanel(panel)
 
 	createToggleCard(scroll, 3, "벽뚫", "캐릭터 충돌 무시 (노클립)", function(enabled)
 		noclip:set(enabled)
-	end)
+	end, 56, noclip.active)
 
-	createSliderCard(scroll, 4, "이동 속도", "캐릭터 걷기 속도 (기본 16)", 16, 300, 16, function(value)
+	createSliderCard(scroll, 4, "이동 속도", "캐릭터 걷기 속도 (기본 16)", 16, 300, speed.target or 16, function(value)
 		if value == 16 then
 			return "16 (기본)"
 		end
@@ -2360,67 +3038,118 @@ local function buildPlayerPanel(panel)
 		speed:set(value)
 	end)
 
-	createToggleCard(scroll, 5, "무한 점프", "공중에서 점프 키를 누르는 동안 계속 점프", function(enabled)
-		infiniteJump.active = enabled
-		notify("무한 점프", enabled and "켜짐" or "꺼짐")
+	createSliderCard(scroll, 5, "점프 파워", "JumpPower 직접 설정 (점프력 벨붕 · 만지기 전엔 적용 안 됨)", 10, 400, 50, function(value)
+		return tostring(value)
+	end, function(value)
+		jumpPower:apply(value)
 	end)
 
-	createTeleportCard(scroll, 6)
+	local _, setInfiniteState = createToggleCard(scroll, 6, "무한 점프", "공중에서 점프 키를 누르는 동안 계속 점프", function(enabled)
+		infiniteJump.active = enabled
+		notify("무한 점프", enabled and "켜짐" or "꺼짐")
+	end, 56, infiniteJump.active)
+	registerUi("infiniteJump", setInfiniteState)
+
+	local boostCard, setBoostState = createToggleCard(scroll, 7, "벨로시티 부스트", "보는 방향으로 속도를 매 프레임 강제로 밀어 넣음 · 토글 키로 켜기/끄기", function(enabled)
+		velocityBoost:set(enabled)
+	end, 92, velocityBoost.active)
+	setBoostToggle = setBoostState
+
+	new("TextLabel", {
+		Position = UDim2.fromOffset(14, 64),
+		Size = UDim2.new(1, -160, 0, 18),
+		BackgroundTransparency = 1,
+		Text = "토글 키",
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = boostCard,
+	})
+
+	makeKeybindButton(
+		boostCard,
+		"boost",
+		Vector2.new(0, 0.5),
+		UDim2.fromOffset(110, 73),
+		UDim2.fromOffset(120, 24)
+	)
+
+	createSliderCard(scroll, 8, "벨로시티 강도", "벨로시티 부스트 속도 (기본 80)", 10, 300, velocityBoost.value, function(value)
+		return tostring(value)
+	end, function(value)
+		velocityBoost.value = value
+	end)
+
+	createTeleportCard(scroll, 9)
 end
 
 local function buildIngamePanel(panel)
 	local scroll = createPanelScroll(panel)
 
-	local espSection = createSection(scroll, 1, "ESP", "플레이어 표시 옵션")
-	createSectionToggle(espSection, 1, "플레이어 ESP", false, function(enabled)
-		esp:set(enabled)
-	end)
-	createSectionToggle(espSection, 2, "이름", true, function(enabled)
-		esp.showName = enabled
-	end)
-	createSectionToggle(espSection, 3, "거리", true, function(enabled)
-		esp.showDistance = enabled
-	end)
-	createSectionToggle(espSection, 4, "체력바", true, function(enabled)
-		esp.showHealth = enabled
-	end)
-	createSectionToggle(espSection, 5, "뼈대", false, function(enabled)
-		esp.showSkeleton = enabled
-	end)
-	createSectionToggle(espSection, 6, "채우기", false, function(enabled)
-		esp.showFill = enabled
-	end)
-	createSectionToggle(espSection, 7, "무기", false, function(enabled)
-		esp.showWeapon = enabled
-	end)
-	createSectionToggle(espSection, 8, "체력 수치", false, function(enabled)
-		esp.showHealthValue = enabled
-	end)
-	createSectionToggle(espSection, 9, "팀원 제외", false, function(enabled)
-		esp.teamFilter = enabled
-	end)
-
 	local function colorText(value)
 		return tostring(value)
 	end
-	createSectionSlider(espSection, 10, "ESP 색 R", 0, 255, esp.colorR, colorText, function(value)
+
+	local espSection = createSection(scroll, 1, "ESP", "플레이어 표시 옵션")
+	local _, setEspState = createSectionToggle(espSection, 1, "플레이어 ESP", esp.active, function(enabled)
+		esp:set(enabled)
+	end)
+	registerUi("esp", setEspState)
+	createSectionToggle(espSection, 2, "이름", esp.showName, function(enabled)
+		esp.showName = enabled
+	end)
+	createSectionToggle(espSection, 3, "거리", esp.showDistance, function(enabled)
+		esp.showDistance = enabled
+	end)
+	createSectionToggle(espSection, 4, "체력바", esp.showHealth, function(enabled)
+		esp.showHealth = enabled
+	end)
+	createSectionToggle(espSection, 5, "뼈대", esp.showSkeleton, function(enabled)
+		esp.showSkeleton = enabled
+	end)
+	createSectionToggle(espSection, 6, "채우기", esp.showFill, function(enabled)
+		esp.showFill = enabled
+	end)
+	createSectionToggle(espSection, 7, "무기", esp.showWeapon, function(enabled)
+		esp.showWeapon = enabled
+	end)
+	createSectionToggle(espSection, 8, "체력 수치", esp.showHealthValue, function(enabled)
+		esp.showHealthValue = enabled
+	end)
+	createSectionToggle(espSection, 9, "팀원 제외", esp.teamFilter, function(enabled)
+		esp.teamFilter = enabled
+	end)
+	createSectionToggle(espSection, 10, "트레이서", esp.showTracer, function(enabled)
+		esp.showTracer = enabled
+	end)
+	createSectionToggle(espSection, 11, "시선 표시", esp.showStaring, function(enabled)
+		esp.showStaring = enabled
+	end)
+	local _, setEspChamsState = createSectionToggle(espSection, 12, "하이라이트", esp.chams, function(enabled)
+		esp.chams = enabled
+		refreshEspColor()
+	end)
+	registerUi("espChams", setEspChamsState)
+	createSectionSlider(espSection, 13, "ESP 색 R", 0, 255, esp.colorR, colorText, function(value)
 		esp.colorR = value
 		refreshEspColor()
 	end)
-	createSectionSlider(espSection, 11, "ESP 색 G", 0, 255, esp.colorG, colorText, function(value)
+	createSectionSlider(espSection, 14, "ESP 색 G", 0, 255, esp.colorG, colorText, function(value)
 		esp.colorG = value
 		refreshEspColor()
 	end)
-	createSectionSlider(espSection, 12, "ESP 색 B", 0, 255, esp.colorB, colorText, function(value)
+	createSectionSlider(espSection, 15, "ESP 색 B", 0, 255, esp.colorB, colorText, function(value)
 		esp.colorB = value
 		refreshEspColor()
 	end)
 
 	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키로 토글 (나 · 같은 팀 제외)")
-	local _, setAimState = createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
+	local _, setAimState = createSectionToggle(aimSection, 1, "에임 고정", aimbot.active, function(enabled)
 		aimbot:set(enabled)
 	end)
 	setAimToggle = setAimState
+	registerUi("aimbot", setAimState)
 	createSectionSlider(aimSection, 2, "조준 범위 (픽셀)", 20, 600, aimbot.radius, function(value)
 		return tostring(value)
 	end, function(value)
@@ -2432,7 +3161,7 @@ local function buildIngamePanel(panel)
 	end, function(value)
 		aimbot.maxDistance = value
 	end)
-	createSectionToggle(aimSection, 4, "범위 표시", false, function(enabled)
+	createSectionToggle(aimSection, 4, "범위 표시", aimbot.fovVisible, function(enabled)
 		aimbot.fovVisible = enabled
 		refreshFovCircle()
 	end)
@@ -2448,9 +3177,24 @@ local function buildIngamePanel(panel)
 		aimbot.fovColorB = value
 		refreshFovCircle()
 	end)
+	createSectionToggle(aimSection, 8, "머리 조준", aimbot.head, function(enabled)
+		aimbot.head = enabled
+	end)
+	createSectionSlider(aimSection, 9, "부드러움", 0, 95, aimbot.smooth, function(value)
+		if value == 0 then
+			return "즉시"
+		end
+		return tostring(value)
+	end, function(value)
+		aimbot.smooth = value
+	end)
+	local _, setAutoFireState = createSectionToggle(aimSection, 10, "자동 발사", aimbot.autoFire, function(enabled)
+		aimbot.autoFire = enabled
+	end)
+	registerUi("autoFire", setAutoFireState)
 
 	local aimKeyRow = new("Frame", {
-		LayoutOrder = 8,
+		LayoutOrder = 11,
 		Size = UDim2.new(1, 0, 0, 26),
 		BackgroundTransparency = 1,
 		Parent = aimSection,
@@ -2467,8 +3211,133 @@ local function buildIngamePanel(panel)
 	})
 	makeKeybindButton(aimKeyRow, "aim", Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0), UDim2.fromOffset(96, 22))
 
-	local rapidSection = createSection(scroll, 3, "연사 속도", "장착 중인 도구를 초당 지정 횟수만큼 강제 발동")
-	createSectionToggle(rapidSection, 1, "연사 속도 향상", false, function(enabled)
+	local silentSection = createSection(scroll, 3, "사일런트 에임", "공격 중에만 조준이 대상에게 고정 (나 · 같은 팀 제외)")
+	local _, setSilentState = createSectionToggle(silentSection, 1, "사일런트 에임", silentAim.active, function(enabled)
+		silentAim.active = enabled
+		silentAim.wasAttacking = false
+		if not enabled and silentAimLine then
+			pcall(function()
+				silentAimLine.Visible = false
+			end)
+		end
+		notify("사일런트 에임", enabled and "켜짐" or "꺼짐")
+	end)
+	registerUi("silentAim", setSilentState)
+	createSectionSlider(silentSection, 2, "시야 반경 (픽셀)", 20, 600, silentAim.radius, function(value)
+		return tostring(value)
+	end, function(value)
+		silentAim.radius = value
+	end)
+	createSectionSlider(silentSection, 3, "최대 거리 (m)", 20, 1000, silentAim.maxDistance, function(value)
+		return tostring(value) .. "m"
+	end, function(value)
+		silentAim.maxDistance = value
+	end)
+	createSectionToggle(silentSection, 4, "머리 조준", silentAim.head, function(enabled)
+		silentAim.head = enabled
+	end)
+	createSectionSlider(silentSection, 5, "적중 확률 (%)", 0, 100, silentAim.hitChance, function(value)
+		return tostring(value) .. "%"
+	end, function(value)
+		silentAim.hitChance = value
+	end)
+	local _, setSilentVisState = createSectionToggle(silentSection, 6, "시각화", silentAim.visualize, function(enabled)
+		silentAim.visualize = enabled
+		if not enabled and silentAimLine then
+			pcall(function()
+				silentAimLine.Visible = false
+			end)
+		end
+	end)
+	registerUi("silentVisualize", setSilentVisState)
+
+	local hitboxSection = createSection(scroll, 4, "히트박스 확대", "적 캐릭터 부위를 로컬에서 확대 (나 · 같은 팀 제외)")
+	local _, setHitboxState = createSectionToggle(hitboxSection, 1, "히트박스 확대", hitbox.active, function(enabled)
+		hitbox:set(enabled)
+	end)
+	registerUi("hitbox", setHitboxState)
+	createSectionSlider(hitboxSection, 2, "확대 배율", 100, 400, math.floor(hitbox.scale * 100 + 0.5), function(value)
+		return tostring(value / 100) .. "x"
+	end, function(value)
+		hitbox.scale = value / 100
+	end)
+
+	local triggerSection = createSection(scroll, 5, "트리거봇", "조준점 근처에 적이 들어오면 반응 시간 후 자동 발사")
+	local _, setTriggerState = createSectionToggle(triggerSection, 1, "트리거봇", triggerbot.active, function(enabled)
+		triggerbot:set(enabled)
+	end)
+	registerUi("triggerbot", setTriggerState)
+	createSectionSlider(triggerSection, 2, "반응 시간 (ms)", 0, 500, triggerbot.reaction, function(value)
+		if value == 0 then
+			return "즉시"
+		end
+		return tostring(value) .. "ms"
+	end, function(value)
+		triggerbot.reaction = value
+	end)
+	createSectionSlider(triggerSection, 3, "최대 거리 (m)", 20, 500, triggerbot.maxDistance, function(value)
+		return tostring(value) .. "m"
+	end, function(value)
+		triggerbot.maxDistance = value
+	end)
+	createSectionSlider(triggerSection, 4, "조준 범위 (픽셀)", 4, 80, triggerbot.radius, function(value)
+		return tostring(value)
+	end, function(value)
+		triggerbot.radius = value
+	end)
+
+	local crossSection = createSection(scroll, 6, "크로스헤어", "화면 중앙 커스텀 조준선")
+	local _, setCrossState = createSectionToggle(crossSection, 1, "크로스헤어", crosshair.active, function(enabled)
+		crosshair.active = enabled
+		refreshCrosshair()
+	end)
+	registerUi("crosshair", setCrossState)
+	createSectionSlider(crossSection, 2, "길이", 2, 24, crosshair.length, function(value)
+		return tostring(value)
+	end, function(value)
+		crosshair.length = value
+		refreshCrosshair()
+	end)
+	createSectionSlider(crossSection, 3, "간격", 0, 24, crosshair.gap, function(value)
+		return tostring(value)
+	end, function(value)
+		crosshair.gap = value
+		refreshCrosshair()
+	end)
+	createSectionSlider(crossSection, 4, "두께", 1, 6, crosshair.thickness, function(value)
+		return tostring(value)
+	end, function(value)
+		crosshair.thickness = value
+		refreshCrosshair()
+	end)
+	createSectionSlider(crossSection, 5, "색 R", 0, 255, crosshair.colorR, colorText, function(value)
+		crosshair.colorR = value
+		refreshCrosshair()
+	end)
+	createSectionSlider(crossSection, 6, "색 G", 0, 255, crosshair.colorG, colorText, function(value)
+		crosshair.colorG = value
+		refreshCrosshair()
+	end)
+	createSectionSlider(crossSection, 7, "색 B", 0, 255, crosshair.colorB, colorText, function(value)
+		crosshair.colorB = value
+		refreshCrosshair()
+	end)
+
+	local fovSection = createSection(scroll, 7, "FOV / 시점", "카메라 시야각과 3인칭 시점 변경")
+	createSectionToggle(fovSection, 1, "FOV 체인저", fovChanger.active, function(enabled)
+		fovChanger:set(enabled)
+	end)
+	createSectionSlider(fovSection, 2, "FOV", 70, 120, fovChanger.value, function(value)
+		return tostring(value)
+	end, function(value)
+		fovChanger.value = value
+	end)
+	createSectionToggle(fovSection, 3, "3인칭 시점", thirdPerson.active, function(enabled)
+		thirdPerson:set(enabled)
+	end)
+
+	local rapidSection = createSection(scroll, 8, "연사 속도", "장착 중인 도구를 초당 지정 횟수만큼 강제 발동")
+	createSectionToggle(rapidSection, 1, "연사 속도 향상", rapidfire.active, function(enabled)
 		rapidfire.active = enabled
 		rapidfire.accumulator = 0
 		notify("연사 속도", enabled and "켜짐" or "꺼짐")
@@ -2518,6 +3387,58 @@ local function buildHubPanel(panel)
 	makeActionButton(148, "설정 불러오기", loadConfig)
 end
 
+local function setOneClick(enabled)
+	esp.chams = enabled
+	esp:set(enabled)
+	refreshEspColor()
+	aimbot.autoFire = enabled
+	aimbot:set(enabled)
+	silentAim.active = enabled
+	silentAim.wasAttacking = false
+	if not enabled and silentAimLine then
+		pcall(function()
+			silentAimLine.Visible = false
+		end)
+	end
+	triggerbot.active = enabled
+	triggerbot.held = 0
+	triggerbot.cooldown = 0
+	hitbox:set(enabled)
+	infiniteJump.active = enabled
+	syncUi("esp", enabled)
+	syncUi("espChams", enabled)
+	syncUi("aimbot", enabled)
+	syncUi("autoFire", enabled)
+	syncUi("silentAim", enabled)
+	syncUi("triggerbot", enabled)
+	syncUi("hitbox", enabled)
+	syncUi("infiniteJump", enabled)
+	notify("벨붕 모드", enabled and "전체 ON" or "전체 OFF")
+end
+
+local function buildMainPanel(panel)
+	local scroll = createPanelScroll(panel)
+
+	local _, setOneClickState = createToggleCard(scroll, 1, "원클릭 벨붕 모드", "ESP · 하이라이트 · 에임(자동 발사) · 사일런트 · 트리거봇 · 히트박스 · 무한 점프", function(enabled)
+		setOneClick(enabled)
+	end, 64, false)
+	registerUi("oneClick", setOneClickState)
+
+	local card = createCard(scroll, 2, 84)
+	createCardHeader(card, "벨붕 모드 구성", "켜면 위 7개 기능이 한 번에 켜지고, 끄면 모두 꺼집니다")
+	new("TextLabel", {
+		Position = UDim2.fromOffset(14, 52),
+		Size = UDim2.new(1, -28, 0, 20),
+		BackgroundTransparency = 1,
+		Text = "세부 값은 인게임 탭에서 조절",
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = card,
+	})
+end
+
 getPanel = function(id)
 	local existing = categoryPanels[id]
 	if existing then
@@ -2554,6 +3475,8 @@ getPanel = function(id)
 		buildPlayerPanel(panel)
 	elseif id == "ingame" then
 		buildIngamePanel(panel)
+	elseif id == "main" then
+		buildMainPanel(panel)
 	elseif id == "hub" then
 		buildHubPanel(panel)
 	else
@@ -2661,6 +3584,8 @@ holdConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed
 		setAimToggle(not aimbot.active, true)
 	elseif input.KeyCode == keybinds.fly then
 		setFlyToggle(not fly.active, true)
+	elseif input.KeyCode == keybinds.boost then
+		setBoostToggle(not velocityBoost.active, true)
 	elseif input.KeyCode == keybinds.hub then
 		toggleWindow()
 	end
@@ -2685,18 +3610,34 @@ shutdown = function()
 	speed:reset()
 	rapidfire.active = false
 	infiniteJump.active = false
+	velocityBoost.active = false
+	triggerbot.active = false
+	jumpPower:restore()
+	pcall(thirdPerson.set, thirdPerson, false)
 	esp:set(false)
 	aimbot:set(false)
+	silentAim.active = false
+	silentAim.wasAttacking = false
+	hitbox:set(false)
+	fovChanger:set(false)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME)
 	end)
 	running = false
 	dropConnections()
+	if silentAimLine then
+		pcall(function()
+			silentAimLine:Remove()
+		end)
+	end
 	if fovCircle then
 		pcall(function()
 			fovCircle:Remove()
 		end)
 	end
+	pcall(function()
+		crossGui:Destroy()
+	end)
 	pcall(function()
 		espGui:Destroy()
 	end)

@@ -1,4 +1,4 @@
--- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 순간이동 / ESP / 에임봇)
+-- dks 허브: 플레이어 + 인게임 기능 허브 (플라이 / 벽뚫 / 이동 속도 / 연사 속도 / 순간이동 / ESP / 에임봇)
 -- 조작: WASD 이동, Space 상승 / LeftCtrl 하강, E 플라이 토글, 우측 Shift 허브 창 토글 (키 변경 가능)
 
 local Players = game:GetService("Players")
@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
 
@@ -34,6 +35,7 @@ local Theme = {
 local shutdown
 local selectCategory
 local getPanel
+local notify = function() end
 
 -- 공용 헬퍼
 
@@ -259,6 +261,9 @@ local fly = {
 }
 
 function fly:set(enabled)
+	if self.active == enabled then
+		return
+	end
 	self.active = enabled
 	local humanoid, root = getCharacterParts()
 	if enabled then
@@ -280,6 +285,7 @@ function fly:set(enabled)
 			humanoid.PlatformStand = false
 		end
 	end
+	notify("플라이", self.active and "켜짐" or "꺼짐")
 end
 
 onFrame(function(dt)
@@ -369,6 +375,7 @@ function noclip:set(enabled)
 	if not enabled then
 		self:restore()
 	end
+	notify("벽뚫", enabled and "켜짐" or "꺼짐")
 end
 
 onFrame(function()
@@ -490,7 +497,7 @@ end
 
 -- 이전 GUI 정리
 
-for _, guiName in ipairs({ "HubGui", "HubEspGui" }) do
+for _, guiName in ipairs({ "HubGui", "HubEspGui", "HubNotifyGui" }) do
 	pcall(function()
 		local old = CoreGui:FindFirstChild(guiName)
 		if old then
@@ -516,6 +523,10 @@ local esp = {
 	showWeapon = false,
 	showHealthValue = false,
 	teamFilter = false,
+	colorR = 122,
+	colorG = 92,
+	colorB = 255,
+	color = Color3.fromRGB(122, 92, 255),
 	entries = {},
 }
 
@@ -576,7 +587,7 @@ local function createBoxLine(parent, anchorPoint, position, size)
 		AnchorPoint = anchorPoint,
 		Position = position,
 		Size = size,
-		BackgroundColor3 = Theme.Accent,
+		BackgroundColor3 = esp.color,
 		BorderSizePixel = 0,
 		Parent = parent,
 	})
@@ -584,7 +595,7 @@ end
 
 local function createEspEntry()
 	local fill = new("Frame", {
-		BackgroundColor3 = Theme.Accent,
+		BackgroundColor3 = esp.color,
 		BackgroundTransparency = 0.82,
 		BorderSizePixel = 0,
 		Visible = false,
@@ -596,7 +607,7 @@ local function createEspEntry()
 		table.insert(lines, new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Size = UDim2.fromOffset(0, 1.5),
-			BackgroundColor3 = Theme.AccentSoft,
+			BackgroundColor3 = esp.color,
 			BorderSizePixel = 0,
 			Visible = false,
 			Parent = espGui,
@@ -686,6 +697,25 @@ local function createEspEntry()
 		distanceLabel = distanceLabel,
 		flagLabel = flagLabel,
 	}
+end
+
+local function applyEspColor(entry)
+	entry.fill.BackgroundColor3 = esp.color
+	for _, line in ipairs(entry.lines) do
+		line.BackgroundColor3 = esp.color
+	end
+	for _, child in ipairs(entry.box:GetChildren()) do
+		if child:IsA("Frame") then
+			child.BackgroundColor3 = esp.color
+		end
+	end
+end
+
+local function refreshEspColor()
+	esp.color = Color3.fromRGB(esp.colorR, esp.colorG, esp.colorB)
+	for _, entry in pairs(esp.entries) do
+		applyEspColor(entry)
+	end
 end
 
 local function getBonePosition(character, partName)
@@ -900,6 +930,7 @@ function esp:set(enabled)
 			hideEspEntry(entry)
 		end
 	end
+	notify("플레이어 ESP", enabled and "켜짐" or "꺼짐")
 end
 
 onFrame(function()
@@ -913,6 +944,9 @@ local aimbot = {
 	radius = 200,
 	maxDistance = 250,
 	fovVisible = false,
+	fovColorR = 122,
+	fovColorG = 92,
+	fovColorB = 255,
 }
 
 local aimbotKeyDown = false
@@ -941,6 +975,7 @@ function aimbot:set(enabled)
 	if not enabled and not aimbotKeyDown then
 		setAimbotCameraLocked(false)
 	end
+	notify("에임 고정", enabled and "켜짐" or "꺼짐")
 end
 
 local AIMBOT_BIND_NAME = "dksHubAimbot"
@@ -962,6 +997,7 @@ local function refreshFovCircle()
 	if fovCircle then
 		fovCircle.Radius = aimbot.radius
 		fovCircle.Visible = aimbot.fovVisible
+		fovCircle.Color = Color3.fromRGB(aimbot.fovColorR, aimbot.fovColorG, aimbot.fovColorB)
 	end
 end
 
@@ -1043,6 +1079,211 @@ end)
 RunService:BindToRenderStep(AIMBOT_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, aimbotStepSafe)
 
 onFrame(aimbotStepSafe)
+
+-- 알림 토스트 + 설정 저장 / 불러오기 (Rayfield 기능 참고)
+
+local notifyMuted = false
+
+local notifyGui = new("ScreenGui", {
+	Name = "HubNotifyGui",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+	DisplayOrder = 120,
+})
+local notifyCoreParented = pcall(function()
+	notifyGui.Parent = CoreGui
+end)
+if not notifyCoreParented or not notifyGui.Parent then
+	notifyGui.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local notifyList = new("Frame", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 16),
+	Size = UDim2.new(0, 270, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Parent = notifyGui,
+})
+new("UIListLayout", {
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Parent = notifyList,
+})
+
+local notifyOrder = 0
+
+notify = function(title, content)
+	if notifyMuted then
+		return
+	end
+	notifyOrder = notifyOrder + 1
+	local toast = new("Frame", {
+		LayoutOrder = notifyOrder,
+		Size = UDim2.new(1, 0, 0, 54),
+		BackgroundColor3 = Theme.Panel,
+		BorderSizePixel = 0,
+		Parent = notifyList,
+	})
+	round(toast, 8)
+	outline(toast, Theme.Accent, 1, 0.4)
+	new("TextLabel", {
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -24, 0, 16),
+		BackgroundTransparency = 1,
+		Text = tostring(title),
+		TextColor3 = Theme.Text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = toast,
+	})
+	new("TextLabel", {
+		Position = UDim2.fromOffset(12, 27),
+		Size = UDim2.new(1, -24, 0, 16),
+		BackgroundTransparency = 1,
+		Text = tostring(content),
+		TextColor3 = Theme.Muted,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = toast,
+	})
+	task.delay(3, function()
+		if toast.Parent then
+			toast:Destroy()
+		end
+	end)
+end
+
+local CONFIG_FILE = "dks_hub_config.json"
+
+local function parseKeyCode(text)
+	if type(text) ~= "string" then
+		return nil
+	end
+	local name = string.match(text, "KeyCode%.(.+)$") or text
+	return Enum.KeyCode[name]
+end
+
+local function saveConfig()
+	if type(writefile) ~= "function" then
+		notify("설정 저장 실패", "실행기가 writefile을 지원하지 않음")
+		return
+	end
+	local data = {
+		version = HUB_VERSION,
+		keybinds = {
+			fly = keyLabel(keybinds.fly),
+			hub = keyLabel(keybinds.hub),
+			aim = keyLabel(keybinds.aim),
+		},
+		flySpeed = fly.speed,
+		moveSpeed = speed.target,
+		esp = {
+			showName = esp.showName,
+			showDistance = esp.showDistance,
+			showHealth = esp.showHealth,
+			showSkeleton = esp.showSkeleton,
+			showFill = esp.showFill,
+			showWeapon = esp.showWeapon,
+			showHealthValue = esp.showHealthValue,
+			teamFilter = esp.teamFilter,
+			colorR = esp.colorR,
+			colorG = esp.colorG,
+			colorB = esp.colorB,
+		},
+		aimbot = {
+			radius = aimbot.radius,
+			maxDistance = aimbot.maxDistance,
+			fovVisible = aimbot.fovVisible,
+			colorR = aimbot.fovColorR,
+			colorG = aimbot.fovColorG,
+			colorB = aimbot.fovColorB,
+		},
+		rapidfireRate = rapidfire.rate,
+	}
+	local okEncode, encoded = pcall(function()
+		return HttpService:JSONEncode(data)
+	end)
+	if not okEncode then
+		notify("설정 저장 실패", tostring(encoded))
+		return
+	end
+	local okWrite, err = pcall(writefile, CONFIG_FILE, encoded)
+	if okWrite then
+		notify("설정 저장", CONFIG_FILE .. " 저장 완료")
+	else
+		notify("설정 저장 실패", tostring(err))
+	end
+end
+
+local function loadConfig()
+	if type(readfile) ~= "function" then
+		notify("설정 불러오기 실패", "실행기가 readfile을 지원하지 않음")
+		return
+	end
+	if type(isfile) == "function" and not isfile(CONFIG_FILE) then
+		notify("설정 불러오기 실패", "저장된 설정 파일이 없음")
+		return
+	end
+	local okRead, raw = pcall(readfile, CONFIG_FILE)
+	if not okRead or type(raw) ~= "string" then
+		notify("설정 불러오기 실패", "설정 파일을 읽을 수 없음")
+		return
+	end
+	local okDecode, data = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not okDecode or type(data) ~= "table" then
+		notify("설정 불러오기 실패", "설정 파일 형식 오류")
+		return
+	end
+
+	if type(data.keybinds) == "table" then
+		keybinds.fly = parseKeyCode(data.keybinds.fly) or keybinds.fly
+		keybinds.hub = parseKeyCode(data.keybinds.hub) or keybinds.hub
+		keybinds.aim = parseKeyCode(data.keybinds.aim) or keybinds.aim
+		renderAllKeybinds()
+	end
+	if type(data.flySpeed) == "number" then
+		fly.speed = math.clamp(math.floor(data.flySpeed + 0.5), 20, 600)
+	end
+	if type(data.moveSpeed) == "number" and data.moveSpeed >= 16 then
+		speed:set(math.clamp(math.floor(data.moveSpeed + 0.5), 16, 300))
+	end
+	if type(data.esp) == "table" then
+		local saved = data.esp
+		if type(saved.showName) == "boolean" then esp.showName = saved.showName end
+		if type(saved.showDistance) == "boolean" then esp.showDistance = saved.showDistance end
+		if type(saved.showHealth) == "boolean" then esp.showHealth = saved.showHealth end
+		if type(saved.showSkeleton) == "boolean" then esp.showSkeleton = saved.showSkeleton end
+		if type(saved.showFill) == "boolean" then esp.showFill = saved.showFill end
+		if type(saved.showWeapon) == "boolean" then esp.showWeapon = saved.showWeapon end
+		if type(saved.showHealthValue) == "boolean" then esp.showHealthValue = saved.showHealthValue end
+		if type(saved.teamFilter) == "boolean" then esp.teamFilter = saved.teamFilter end
+		if type(saved.colorR) == "number" then esp.colorR = math.clamp(math.floor(saved.colorR + 0.5), 0, 255) end
+		if type(saved.colorG) == "number" then esp.colorG = math.clamp(math.floor(saved.colorG + 0.5), 0, 255) end
+		if type(saved.colorB) == "number" then esp.colorB = math.clamp(math.floor(saved.colorB + 0.5), 0, 255) end
+		refreshEspColor()
+	end
+	if type(data.aimbot) == "table" then
+		local saved = data.aimbot
+		if type(saved.radius) == "number" then aimbot.radius = math.clamp(math.floor(saved.radius + 0.5), 20, 600) end
+		if type(saved.maxDistance) == "number" then aimbot.maxDistance = math.clamp(math.floor(saved.maxDistance + 0.5), 20, 1000) end
+		if type(saved.fovVisible) == "boolean" then aimbot.fovVisible = saved.fovVisible end
+		if type(saved.colorR) == "number" then aimbot.fovColorR = math.clamp(math.floor(saved.colorR + 0.5), 0, 255) end
+		if type(saved.colorG) == "number" then aimbot.fovColorG = math.clamp(math.floor(saved.colorG + 0.5), 0, 255) end
+		if type(saved.colorB) == "number" then aimbot.fovColorB = math.clamp(math.floor(saved.colorB + 0.5), 0, 255) end
+		refreshFovCircle()
+	end
+	if type(data.rapidfireRate) == "number" then
+		rapidfire.rate = math.clamp(math.floor(data.rapidfireRate + 0.5), 5, 120)
+	end
+	notify("설정 불러오기", "저장된 설정 적용 완료")
+end
 
 -- GUI 생성
 
@@ -2093,6 +2334,22 @@ local function buildIngamePanel(panel)
 		esp.teamFilter = enabled
 	end)
 
+	local function colorText(value)
+		return tostring(value)
+	end
+	createSectionSlider(espSection, 10, "ESP 색 R", 0, 255, esp.colorR, colorText, function(value)
+		esp.colorR = value
+		refreshEspColor()
+	end)
+	createSectionSlider(espSection, 11, "ESP 색 G", 0, 255, esp.colorG, colorText, function(value)
+		esp.colorG = value
+		refreshEspColor()
+	end)
+	createSectionSlider(espSection, 12, "ESP 색 B", 0, 255, esp.colorB, colorText, function(value)
+		esp.colorB = value
+		refreshEspColor()
+	end)
+
 	local aimSection = createSection(scroll, 2, "에임봇", "에임 고정 켜짐 또는 에임 키 누르는 중 가장 가까운 대상 (나 · 같은 팀 제외)")
 	createSectionToggle(aimSection, 1, "에임 고정", false, function(enabled)
 		aimbot:set(enabled)
@@ -2112,9 +2369,21 @@ local function buildIngamePanel(panel)
 		aimbot.fovVisible = enabled
 		refreshFovCircle()
 	end)
+	createSectionSlider(aimSection, 5, "범위 색 R", 0, 255, aimbot.fovColorR, colorText, function(value)
+		aimbot.fovColorR = value
+		refreshFovCircle()
+	end)
+	createSectionSlider(aimSection, 6, "범위 색 G", 0, 255, aimbot.fovColorG, colorText, function(value)
+		aimbot.fovColorG = value
+		refreshFovCircle()
+	end)
+	createSectionSlider(aimSection, 7, "범위 색 B", 0, 255, aimbot.fovColorB, colorText, function(value)
+		aimbot.fovColorB = value
+		refreshFovCircle()
+	end)
 
 	local aimKeyRow = new("Frame", {
-		LayoutOrder = 5,
+		LayoutOrder = 8,
 		Size = UDim2.new(1, 0, 0, 26),
 		BackgroundTransparency = 1,
 		Parent = aimSection,
@@ -2135,6 +2404,7 @@ local function buildIngamePanel(panel)
 	createSectionToggle(rapidSection, 1, "연사 속도 향상", false, function(enabled)
 		rapidfire.active = enabled
 		rapidfire.accumulator = 0
+		notify("연사 속도", enabled and "켜짐" or "꺼짐")
 	end)
 	createSectionSlider(rapidSection, 2, "초당 발동 (회/초)", 5, 120, rapidfire.rate, function(value)
 		return tostring(value) .. "회/초"
@@ -2154,6 +2424,31 @@ local function buildHubPanel(panel)
 	local card = createCard(scroll, 2, 56)
 	createCardHeader(card, "허브 토글 키", "허브 창 보이기 / 숨기기")
 	makeKeybindButton(card, "hub", Vector2.new(1, 0.5), UDim2.new(1, -14, 0.5, 0), UDim2.fromOffset(120, 24))
+
+	local configCard = createCard(scroll, 3, 96)
+	createCardHeader(configCard, "설정 저장 / 불러오기", "현재 옵션을 " .. CONFIG_FILE .. " 파일로 저장하거나 불러옵니다")
+
+	local function makeActionButton(x, text, onClick)
+		local button = new("TextButton", {
+			Position = UDim2.fromOffset(x, 56),
+			Size = UDim2.fromOffset(124, 28),
+			BackgroundColor3 = Theme.Card,
+			BorderSizePixel = 0,
+			Text = text,
+			TextColor3 = Theme.Text,
+			Font = Enum.Font.GothamBold,
+			TextSize = 12,
+			AutoButtonColor = true,
+			Parent = configCard,
+		})
+		round(button, 6)
+		outline(button, Theme.Stroke, 1, 0.3)
+		button.MouseButton1Click:Connect(onClick)
+		return button
+	end
+
+	makeActionButton(14, "설정 저장", saveConfig)
+	makeActionButton(148, "설정 불러오기", loadConfig)
 end
 
 getPanel = function(id)
@@ -2323,6 +2618,7 @@ holdConnection(RunService.RenderStepped:Connect(function(dt)
 end))
 
 shutdown = function()
+	notifyMuted = true
 	fly:set(false)
 	noclip:set(false)
 	speed:reset()
@@ -2342,6 +2638,9 @@ shutdown = function()
 	end
 	pcall(function()
 		espGui:Destroy()
+	end)
+	pcall(function()
+		notifyGui:Destroy()
 	end)
 	gui:Destroy()
 end
